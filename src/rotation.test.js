@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { proposeLineup } from './rotation'
+import { proposeLineup, waitingByPriority } from './rotation'
 
 const person = (id, ...instruments) => ({ id, name: 'Sam', available: true, instruments })
 const slot = (id, name, required = true) => ({ id, name, required })
@@ -96,5 +96,51 @@ it('ranks first turns, oldest last appearance and registration order without cha
   const first = proposeLineup(session)
   expect(first.lineup.map(item => item.musician.id)).toEqual([4, 2])
   expect(proposeLineup(session)).toEqual(first)
+  expect(session).toEqual(before)
+})
+
+it('orders waiting musicians by first turn, oldest last set and registration, independent of queue order', () => {
+  const [recent, tiedA, tiedB, selected, first] = [1, 2, 3, 4, 5].map(id => person(id, 'Bass'))
+  const session = {
+    stage: [slot(1, 'Bass')],
+    roster: [recent, tiedA, tiedB, selected, first],
+    queue: [3, 2, 1, 5, 4],
+    history: [completed(3, recent), completed(2, tiedA, tiedB), completed(1, recent)],
+  }
+  const before = structuredClone(session)
+  const proposal = proposeLineup(session)
+  const waiting = waitingByPriority(session)
+  expect(waiting).toEqual([first, tiedA, tiedB, recent])
+  expect(waitingByPriority(session)).toEqual(waiting)
+  expect(proposeLineup(session)).toEqual(proposal)
+  expect(session).toEqual(before)
+})
+
+it('excludes partial picks and keeps same-named musicians waiting even without a compatible slot', () => {
+  const selected = person(1, 'Bass')
+  const waiting = person(2, 'Guitar', 'Keys')
+  const unavailable = { ...person(3, 'Drums'), available: false }
+  const removed = person(4, 'Drums')
+  const session = {
+    stage: [slot(1, 'Bass'), slot(2, 'Drums')],
+    roster: [selected, waiting, unavailable],
+    history: [completed(1, person(2, 'Vocals'), removed)],
+  }
+  expect(waitingByPriority(session)).toEqual([waiting])
+  expect(waitingByPriority({ ...session, stage: [slot(2, 'Drums')] })).toEqual([selected, waiting])
+})
+
+it('uses the captured lineup while playing or paused despite stage and roster edits', () => {
+  const onStage = person(1, 'Bass')
+  const edited = { ...person(1, 'Keys'), name: 'Alex' }
+  const waiting = person(2, 'Guitar')
+  const session = {
+    stage: [slot(2, 'Guitar')],
+    roster: [edited, waiting],
+    activeSet: { number: 1, lineup: [{ musician: onStage, instrument: 'Bass', slotId: 1 }] },
+    history: [],
+  }
+  const before = structuredClone(session)
+  expect(waitingByPriority(session)).toEqual([waiting])
   expect(session).toEqual(before)
 })

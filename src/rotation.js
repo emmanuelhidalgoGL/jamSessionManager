@@ -11,6 +11,12 @@ function priorityOrder(roster, history) {
     (lastPlayed.get(a.id) ?? 0) - (lastPlayed.get(b.id) ?? 0))
 }
 
+export function waitingByPriority(session) {
+  const lineup = session.activeSet?.lineup ?? proposeLineup(session).lineup
+  const selected = new Set(lineup.map(({ musician }) => musician.id))
+  return priorityOrder(session.roster, session.history).filter(person => !selected.has(person.id))
+}
+
 // Find a path to an open slot. Only move an earlier pick if they can stay in the lineup.
 function place(musician, slots, assigned, visited = new Set()) {
   const compatible = slots.filter(slot => musician.instruments.includes(slot.name))
