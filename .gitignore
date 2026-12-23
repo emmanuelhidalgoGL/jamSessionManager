@@ -1,0 +1,11 @@
+# Machine-local settings and per-issue notes
+/.codex/config.toml
+/dossiers/
+.env
+.env.*
+!.env.example
+
+node_modules/
+.pnpm-store/
+dist/
+coverage/
