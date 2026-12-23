@@ -49,7 +49,7 @@
   align-items: center;
   overflow: hidden;
 }
-.console > div:first-child, .transport, .record { grid-row: 1 / 3; }
+.console > div:first-child, .record { grid-row: 1 / 3; }
 
 .status {
   display: flex;
@@ -110,6 +110,7 @@
 .timeEditor button[type=button]:hover { text-decoration: underline; }
 .timeEditor .warning { grid-column: 1 / -1; }
 .transport {
+  grid-area: 1 / 3;
   color: var(--ink);
   background: #ff784f;
   width: 154px;
@@ -118,8 +119,17 @@
   font-size: 20px;
 }
 .transport:hover { background: #ff9e79; }
-.transport:focus-visible { outline-color: var(--paper); }
+.transport:focus-visible, .endSet:focus-visible { outline-color: var(--paper); }
 .transport:disabled { background: #bfbbb0; cursor: default; }
+.endSet {
+  grid-area: 2 / 3;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid #83847e;
+  font-size: 15px;
+  gap: 7px;
+}
+.endSet:hover { background: #383935; }
 
 /* A cropped vinyl label echoes the welcome screen’s turntable. */
 .record {
@@ -290,10 +300,17 @@
   .console > div:first-child { grid-area: 1 / 1 / 2 / -1; display: flex; align-items: center; justify-content: space-between; flex-direction: row-reverse; }
   .console h1 { margin: 0; font-size: 36px; }
   .timer { grid-area: 2 / 1; text-align: left; font-size: min(14vw, 74px); }
-  .transport { grid-row: 2; min-height: 48px; font-size: 16px; width: 108px; gap: 5px; border-radius: 10px; }
+  .transport { grid-area: 2 / 2; min-height: 48px; font-size: 16px; width: 108px; gap: 5px; border-radius: 10px; }
+  .endSet { grid-area: 3 / 2; font-size: 14px; }
   .editTime { grid-area: 3 / 1 / 4 / -1; width: 100%; background: #30312e; }
+  .endSet ~ .editTime { grid-column: 1; padding: 0 4px; }
   .timeEditor { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 14px; margin: 0; }
   .columns { margin-top: 24px; }
   .columns h2 { font-size: 21px; }
   .people li { gap: 9px; }
+}
+
+@media (max-width: 360px) {
+  .endSet ~ .editTime { font-size: 13px; }
+  .endSet ~ .editTime svg { display: none; }
 }

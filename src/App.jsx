@@ -54,6 +54,7 @@ export default function App({ children }) {
           <div className="editor">
             <div className={styles.editorNav}>
               {playback.timeUp && <strong aria-hidden="true">Time’s up!</strong>}
+              {playback.endedEarly && <strong aria-hidden="true">Set ended early</strong>}
               <button type="button" onClick={() => setHeading.current.focus()}>
                 <ArrowUp size={18} aria-hidden="true" /> Back to dashboard
               </button>

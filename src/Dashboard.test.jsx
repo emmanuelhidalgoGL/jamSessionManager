@@ -54,6 +54,26 @@ it('shows the prepared instrument assignment and clock, then forwards Play, Paus
   }
 })
 
+it('offers End set by keyboard only for an active set with a handler', async () => {
+  const user = userEvent.setup()
+  const onEndSetDecision = vi.fn()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const view = render(<Dashboard {...props} onEndSetDecision={onEndSetDecision} />)
+  expect(screen.queryByRole('button', { name: 'End set' })).toBeNull()
+  view.rerender(<Dashboard {...props} status="Playing" />)
+  expect(screen.queryByRole('button', { name: 'End set' })).toBeNull()
+  view.rerender(<Dashboard {...props} status="Playing" onEndSetDecision={onEndSetDecision} />)
+  button('Pause').focus()
+  await user.tab()
+  expect(document.activeElement).toBe(button('End set'))
+  await user.keyboard('{Enter}')
+  expect(document.activeElement).toBe(button('End set'))
+  view.rerender(<Dashboard {...props} status="Paused" onEndSetDecision={onEndSetDecision} />)
+  await user.keyboard(' ')
+  expect(onEndSetDecision.mock.calls).toEqual([[false], [true]])
+  confirm.mockRestore()
+})
+
 it('edits the session length by keyboard with field guidance and restores focus', async () => {
   const user = userEvent.setup()
   const onEditTime = vi.fn()

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import {
-  BellRing, Drum, Guitar, MicVocal, Music2, Pause, Pencil, Play, SlidersHorizontal,
+  BellRing, Drum, Flag, Guitar, MicVocal, Music2, Pause, Pencil, Play, SlidersHorizontal,
   UserRoundMinus, UserRoundPlus,
 } from 'lucide-react'
 import { formatTimer, parseDuration, SET_DURATION_MS } from './timer'
@@ -170,12 +170,21 @@ function TimeEditor({ prepared, clock, durationMs, onEditTime }) {
 
 function Transport({
   setNumber, status, durationMs = SET_DURATION_MS, remainingMs = durationMs, canPlay, timeUp, setHeadingRef,
-  onPlay, onPause, onResume, onEditTime,
+  endedEarly, onEndSetDecision, onPlay, onPause, onResume, onEditTime,
 }) {
   const prepared = status === 'Ready'
   const playing = status === 'Playing'
   const Action = playing ? Pause : Play
   const clock = formatTimer({ remainingMs: Math.max(0, remainingMs) })
+
+  function endSet() {
+    const confirmed = window.confirm(
+      `End Set ${setNumber} early? Save this lineup in history and prepare Set ${setNumber + 1}. The jam session will stay open.`,
+    )
+    onEndSetDecision(confirmed)
+    if (confirmed) setHeadingRef?.current?.focus()
+  }
+
   return (
     <>
       <div className={styles.console}>
@@ -192,6 +201,11 @@ function Transport({
           <Action size={21} fill="currentColor" aria-hidden="true" />
           {prepared ? 'Play' : playing ? 'Pause' : 'Resume'}
         </button>
+        {!prepared && onEndSetDecision && (
+          <button type="button" className={styles.endSet} onClick={endSet}>
+            <Flag size={17} aria-hidden="true" /> End set
+          </button>
+        )}
         {onEditTime && (
           <TimeEditor key={`${setNumber}-${status}`} prepared={prepared}
             clock={clock} durationMs={durationMs} onEditTime={onEditTime} />
@@ -199,11 +213,13 @@ function Transport({
         <div className={styles.record} aria-hidden="true" />
       </div>
 
-      {timeUp && (
+      {(timeUp || endedEarly) && (
         <p role="status" className={styles.notice}>
-          <BellRing aria-hidden="true" size={20} />
+          {endedEarly ? <Flag aria-hidden="true" size={20} /> : <BellRing aria-hidden="true" size={20} />}
           <span>
-            Time’s up! Set {setNumber - 1} completed at <strong>00:00</strong>.{' '}
+            {endedEarly
+              ? `Set ${setNumber - 1} ended early. `
+              : <>Time’s up! Set {setNumber - 1} completed at <strong>00:00</strong>.{' '}</>}
             {canPlay
               ? 'The next group is waiting to start. Press Play when ready.'
               : 'The next group is waiting for a complete lineup.'}
