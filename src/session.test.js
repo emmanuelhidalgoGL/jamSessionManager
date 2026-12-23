@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { proposeLineup } from './rotation'
 import { captureSet, sessionReducer, waitingMusicians } from './session'
 
 const start = () => sessionReducer(null, { type: 'start' })
@@ -119,4 +120,101 @@ it('preserves participation and captured lineups through edits, absences, return
   change({ type: 'removeMusician' })
   expect(session.roster).toEqual([b])
   expect(session.queue).toEqual([b.id])
+})
+
+function band() {
+  let session = register(start(), 'Bassist A')
+  session = register(session, 'Guitarist A', ['Guitar'])
+  return register(session, 'Drummer A', ['Drums'])
+}
+
+const play = (session, proposal = proposeLineup(session)) =>
+  sessionReducer(session, { type: 'play', proposal })
+const complete = (session, number = session.activeSet.number) =>
+  sessionReducer(session, { type: 'completeSet', number })
+
+it('rotates other roles around a sole bassist, then alternates bassists as soon as a second joins', () => {
+  let session = register(band(), 'Guitarist B', ['Guitar'])
+  session = register(session, 'Drummer B', ['Drums'])
+
+  function perform(drums, guitar, bass) {
+    const playing = play(session)
+    expect(playing.activeSet.lineup.map(item => item.musician.name)).toEqual([drums, guitar, bass])
+    session = complete(playing)
+  }
+  perform('Drummer A', 'Guitarist A', 'Bassist A')
+  perform('Drummer B', 'Guitarist B', 'Bassist A')
+  perform('Drummer A', 'Guitarist A', 'Bassist A')
+  session = register(session, 'Bassist B')
+  perform('Drummer B', 'Guitarist B', 'Bassist B')
+  perform('Drummer A', 'Guitarist A', 'Bassist A')
+  perform('Drummer B', 'Guitarist B', 'Bassist B')
+})
+
+it('blocks missing required roles and rechecks a stale proposal even with another bassist available', () => {
+  const incomplete = register(start(), 'Bassist')
+  expect(play(incomplete)).toBe(incomplete)
+
+  const session = register(band(), 'Bassist B')
+  const proposal = proposeLineup(session)
+  expect(proposal.canPlay).toBe(true) // Vocals is optional.
+  for (const action of [
+    { type: 'setAvailability', id: 1, available: false },
+    { type: 'removeMusician', id: 1 },
+    { type: 'editMusician', id: 1, name: 'A', instruments: ['Keys'] },
+    { type: 'toggle', id: 4 },
+  ]) {
+    const changed = sessionReducer(session, action)
+    expect(play(changed, proposal)).toBe(changed)
+  }
+})
+
+it('moves only participants to the back once, leaving the remaining queue in order', () => {
+  let session = register(band(), 'Guitarist B', ['Guitar'])
+  session = register(session, 'Drummer B', ['Drums'])
+  const original = structuredClone(session)
+  const proposal = proposeLineup(session)
+  const playing = play(session, proposal)
+  expect(playing.activeSet).toMatchObject({ number: 1, lineup: proposal.lineup, durationMs: 720_000 })
+  expect(playing.queue).toEqual(original.queue)
+  expect(playing.history).toEqual([])
+  expect(play(playing, proposal)).toBe(playing)
+  expect(proposeLineup(playing).canPlay).toBe(false)
+
+  const done = complete(playing)
+  expect(done.queue).toEqual([4, 5, 1, 2, 3])
+  expect(done.history).toEqual([playing.activeSet])
+  expect(done.activeSet).toBeNull()
+  expect(complete(done, 1)).toBe(done)
+  expect(play(done, proposal)).toBe(done)
+  expect(session).toEqual(original)
+
+  const second = play(done)
+  expect(second.activeSet.number).toBe(2)
+  expect(complete(second, 1)).toBe(second)
+  expect(complete(second).history.map(set => set.number)).toEqual([2, 1])
+})
+
+it('captures stage and musicians at Play and never requeues absent or removed participants', () => {
+  const session = register(band(), 'Bassist B')
+  let playing = play(session)
+  const captured = structuredClone(playing.activeSet)
+  for (const { musician } of playing.activeSet.lineup) {
+    const original = session.roster.find(person => person.id === musician.id)
+    expect(musician).not.toBe(original)
+    expect(musician.instruments).not.toBe(original.instruments)
+  }
+  for (const action of [
+    { type: 'toggle', id: 4 },
+    { type: 'removeMusician', id: 2 },
+    { type: 'setAvailability', id: 3, available: false },
+    { type: 'editMusician', id: 1, name: 'Jo', instruments: ['Keys'] },
+  ]) {
+    playing = sessionReducer(playing, action)
+    expect(playing.activeSet).toEqual(captured)
+  }
+  const done = complete(playing)
+  expect(done.queue).toEqual([4, 1])
+  expect(proposeLineup(done).missing).toEqual(['Drums', 'Guitar', 'Vocals'])
+  expect(sessionReducer(done, { type: 'removeMusician', id: 1 }).history).toEqual([captured])
 })

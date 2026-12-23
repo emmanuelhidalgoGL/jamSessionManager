@@ -1,3 +1,5 @@
+import { proposeLineup } from './rotation.js'
+
 export const SET_DURATION_MS = 12 * 60 * 1000
 
 function createSession() {
@@ -22,6 +24,41 @@ export function captureSet(stage) {
   return { durationMs: SET_DURATION_MS, stage: stage.map(slot => ({ ...slot })) }
 }
 
+function play(session, proposal) {
+  if (!session || session.activeSet || !proposal?.canPlay) return session
+  const { number, lineup, canPlay } = proposeLineup(session)
+  if (!canPlay || proposal.number !== number || proposal.lineup?.length !== lineup.length) return session
+  const matches = lineup.every(({ musician, slotId, instrument }, index) => {
+    const proposed = proposal.lineup[index]
+    return proposed?.musician?.id === musician.id &&
+      proposed.slotId === slotId && proposed.instrument === instrument
+  })
+  if (!matches) return session
+
+  const activeSet = {
+    ...captureSet(session.stage),
+    number,
+    lineup: lineup.map(({ musician, ...slot }) => ({
+      ...slot,
+      musician: { ...musician, instruments: [...musician.instruments] },
+    })),
+  }
+  return { ...session, activeSet }
+}
+
+function completeSet(session, number) {
+  if (!session?.activeSet || session.activeSet.number !== number) return session
+  const played = new Set(session.activeSet.lineup.map(({ musician }) => musician.id))
+  const waiting = session.queue.filter(id => !played.has(id))
+  const returning = session.queue.filter(id => played.has(id))
+  return {
+    ...session,
+    queue: [...waiting, ...returning],
+    history: [session.activeSet, ...session.history],
+    activeSet: null,
+  }
+}
+
 export function musicianDetails({ name = '', instruments = [] }) {
   return {
     name: name.trim(),
@@ -40,6 +77,10 @@ export function sessionReducer(session, action) {
       return createSession()
     case 'end':
       return null
+    case 'play':
+      return play(session, action.proposal)
+    case 'completeSet':
+      return completeSet(session, action.number)
     case 'toggle':
       return {
         ...session,
