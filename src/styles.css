@@ -14,7 +14,7 @@
 body, h1, h2, p, ul { margin: 0; }
 button, input { font: inherit; color: inherit; }
 button, label, input[type=checkbox] { cursor: pointer; }
-button, .brand, .status, footer span, .toggle, .check, .duration, li, .icon {
+button, .brand, .status, footer span, .toggle, .check, .duration, .stage li, .icon {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -123,7 +123,7 @@ p { color: var(--subtle); font-size: 18px; line-height: 1.6; }
   letter-spacing: -.04em;
   margin-left: 6px;
 }
-.stage {
+.stage, .columns {
   margin-top: 38px;
   display: grid;
   grid-template-columns: minmax(0, 1.9fr) minmax(305px, 1fr);
@@ -141,8 +141,8 @@ h2 span {
   font: 700 14px/1.35 'DM Sans Variable', sans-serif;
   vertical-align: middle;
 }
-ul { padding: 0; margin-top: 18px; border-top: 1px solid var(--rule); }
-li { min-height: 78px; border-bottom: 1px solid var(--rule); gap: 16px; }
+.stage ul { padding: 0; margin-top: 18px; border-top: 1px solid var(--rule); }
+.stage li { min-height: 78px; border-bottom: 1px solid var(--rule); gap: 16px; }
 .position { color: #74746b; font: 14px monospace; }
 .icon {
   width: 44px;
@@ -156,7 +156,7 @@ li:nth-child(1) .icon { background: #ffd3bc; }
 li:nth-child(2) .icon { background: #ffdf7e; }
 li:nth-child(3) .icon { background: #cedfcc; transform: scaleX(-1); }
 li:nth-child(4) .icon { background: #e3d7f1; }
-li strong { font-size: 18px; overflow-wrap: anywhere; padding: 12px 0; }
+.stage li strong { font-size: 18px; overflow-wrap: anywhere; padding: 12px 0; }
 .toggle, .check, form label { font-size: 15px; font-weight: 600; }
 .toggle { margin-left: auto; min-height: 44px; }
 .toggle input {
@@ -201,7 +201,7 @@ form button { width: 100%; }
 
 @media (max-width: 820px) {
   .shell { width: 90%; }
-  .stage { grid-template-columns: minmax(0, 1fr); }
+  .stage, .columns { grid-template-columns: minmax(0, 1fr); }
   .intro { padding: 0; }
   .intro p { font-size: 16px; }
   h1 { font-size: 9.4vw; }
@@ -232,10 +232,10 @@ form button { width: 100%; }
   .duration strong { font-size: 21px; margin: 0; }
   .duration svg { display: none; }
   .editor p { font-size: 16px; }
-  .stage { margin-top: 26px; }
+  .stage, .columns { margin-top: 26px; }
   h2 { font-size: 22px; }
-  li { gap: 9px; min-height: 66px; }
-  li strong { font-size: 16px; }
+  .stage li { gap: 9px; min-height: 66px; }
+  .stage li strong { font-size: 16px; }
   .icon { width: 34px; height: 34px; }
   .toggle { gap: 5px; font-size: 12px; flex-direction: column-reverse; padding: 8px 0; }
   .position { font-size: 12px; }

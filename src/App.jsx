@@ -1,6 +1,7 @@
 import { useReducer } from 'react'
 import { ArrowRight, AudioLines, CircleStop, Info, Timer } from 'lucide-react'
 import StageEditor from './StageEditor'
+import RosterEditor from './RosterEditor'
 import { SET_DURATION_MS, sessionReducer } from './session'
 import turntable from './turntable.svg'
 
@@ -32,6 +33,7 @@ export default function App({ children }) {
       {session ? (
         <main className="editor">
           <StageEditor stage={session.stage} dispatch={dispatch} />
+          <RosterEditor session={session} dispatch={dispatch} />
           {children}
         </main>
       ) : (

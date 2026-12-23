@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest'
-import { captureSet, sessionReducer } from './session'
+import { captureSet, sessionReducer, waitingMusicians } from './session'
 
 const start = () => sessionReducer(null, { type: 'start' })
+const register = (session, name, instruments = ['Bass']) =>
+  sessionReducer(session, { type: 'registerMusician', name, instruments })
 
 it('creates a fresh default stage for each event', () => {
   const { stage } = start()
@@ -55,4 +57,66 @@ it('discards all session data on end, including a populated roster, queue and hi
   expect(sessionReducer(ended, { type: 'start' })).toMatchObject({
     roster: [], queue: [], history: [], activeSet: null, stage: session.stage,
   })
+})
+
+it('registers one queue entry per person and never recycles a removed ID', () => {
+  const first = register(start(), '  Max ', [' Bass', 'Guitar ', 'Bass', ' ', 'Violin'])
+  const second = register(first, 'Max')
+  const [a, b] = second.roster
+  expect(a).toEqual({ id: a.id, name: 'Max', available: true, instruments: ['Bass', 'Guitar', 'Violin'] })
+  expect(b.id).not.toBe(a.id)
+  expect(first.queue).toEqual([a.id])
+  expect(second.queue).toEqual([a.id, b.id])
+  expect(waitingMusicians(second)).toEqual([a, b])
+
+  const removed = sessionReducer(second, { type: 'removeMusician', id: b.id })
+  expect(removed.roster).toEqual([a])
+  expect(removed.queue).toEqual([a.id])
+  const next = register(removed, 'Max')
+  expect(new Set([a.id, b.id, next.roster[1].id]).size).toBe(3)
+  expect(sessionReducer(next, { type: 'setAvailability', id: b.id, available: true })).toBe(next)
+})
+
+it.each([
+  ['   ', ['Bass']],
+  ['Max', []],
+  ['Max', [' ', '']],
+])('rejects invalid registration and edit with %j and %j', (name, instruments) => {
+  const session = register(start(), 'Jo')
+  const original = structuredClone(session)
+  expect(register(session, name, instruments)).toBe(session)
+  const action = { type: 'editMusician', id: session.roster[0].id, name, instruments }
+  expect(sessionReducer(session, action)).toBe(session)
+  expect(session).toEqual(original)
+})
+
+it('preserves participation and captured lineups through edits, absences, return and removal', () => {
+  let session = register(register(start(), 'Jo'), 'Jo')
+  const [a, b] = session.roster
+  session.activeSet = { ...captureSet(session.stage), lineup: [a, b] }
+  session.history = [{ ...captureSet(session.stage), lineup: [a] }]
+  const original = structuredClone(session)
+
+  function change(action) {
+    session = sessionReducer(session, { ...action, id: a.id })
+    expect(session.activeSet).toEqual(original.activeSet)
+    expect(session.history).toEqual(original.history)
+  }
+
+  change({ type: 'setAvailability', available: false })
+  change({ type: 'setAvailability', available: false })
+  change({ type: 'editMusician', name: '  Jo R ', instruments: ['Drums ', ' Vocals'] })
+  expect(session.roster).toEqual([
+    { id: a.id, available: false, name: 'Jo R', instruments: ['Drums', 'Vocals'] }, b,
+  ])
+  expect(session.queue).toEqual([b.id])
+  expect(waitingMusicians(session)).toEqual([b])
+  change({ type: 'setAvailability', available: true })
+  change({ type: 'setAvailability', available: true })
+  expect(session.roster.map(person => person.id)).toEqual([a.id, b.id])
+  expect(session.queue).toEqual([b.id, a.id])
+  expect(waitingMusicians(session)).toEqual([b, { ...session.roster[0], available: true }])
+  change({ type: 'removeMusician' })
+  expect(session.roster).toEqual([b])
+  expect(session.queue).toEqual([b.id])
 })
