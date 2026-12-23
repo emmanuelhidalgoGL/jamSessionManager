@@ -25,11 +25,11 @@ const unavailable = () => within(screen.getByRole('region', { name: 'Unavailable
 const slots = () => within(screen.getByRole('region', { name: /instrument slots/i })).getAllByRole('switch')
 const instrument = () => screen.getByRole('textbox', { name: /instrument name/i })
 
-function addMusician() {
-  fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Sam' } })
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Guitar' }))
+function addMusician(name = 'Sam', instrumentName = 'Guitar') {
+  fireEvent.change(screen.getByLabelText('Display name'), { target: { value: name } })
+  fireEvent.click(screen.getByRole('checkbox', { name: instrumentName }))
   fireEvent.click(button(/add musician/i))
-  expect(roster().getByText('Sam')).toBeTruthy()
+  expect(roster().getByText(name)).toBeTruthy()
 }
 
 it('starts empty, shows fixed defaults, toggles one slot both ways and resets on remount', async () => {
@@ -188,6 +188,51 @@ function setupPlayback() {
   fireEvent.click(demo())
   return view
 }
+
+it('rotates registered guitarists after the first set and waits for Play to start the second', () => {
+  function expectLineup(region, guitarist) {
+    expect(region.getAllByRole('listitem')).toHaveLength(3)
+    expect(region.getByText('Drums').closest('li').textContent).toContain('Jo #1')
+    expect(region.getByText('Guitar').closest('li').textContent).toContain(guitarist)
+    expect(region.getByText('Bass').closest('li').textContent).toContain('Lee #4')
+  }
+
+  vi.useFakeTimers()
+  render(<App />)
+  fireEvent.click(start())
+  addMusician('Jo', 'Drums')
+  addMusician('Ada', 'Guitar')
+  addMusician('Ben', 'Guitar')
+  expect(prepared().getByRole('alert').textContent).toMatch(/missing required instruments.*Bass/i)
+  expect(button('Play').disabled).toBe(true)
+
+  addMusician('Lee', 'Bass')
+  expect(button('Play').disabled).toBe(false)
+  expectLineup(prepared(), 'Ada #2')
+  expect(queueNames()).toEqual(['Ben'])
+  expect(history().queryByRole('listitem')).toBeNull()
+
+  fireEvent.click(button('Play'))
+  expectLineup(playing(), 'Ada #2')
+  expect(queueNames()).toEqual(['Ben'])
+  expect(history().queryByRole('listitem')).toBeNull()
+
+  advance(SET_DURATION_MS)
+  const completed = history().getAllByRole('heading', { level: 3 })
+  expect(completed.map(heading => heading.textContent)).toEqual(['Set 1'])
+  expectLineup(history(), 'Ada #2')
+  expect(screen.getByRole('heading', { name: /Set 2/ })).toBeTruthy()
+  expectLineup(prepared(), 'Ben #3')
+  expect(queueNames()).toEqual(['Ada'])
+  expect(time()).toBe('12:00')
+  advance(1000)
+  expect(time()).toBe('12:00')
+
+  fireEvent.click(button('Play'))
+  expectLineup(playing(), 'Ben #3')
+  advance(1000)
+  expect(time()).toBe('11:59')
+})
 
 it('waits for Play and rechecks the prepared lineup as eligibility changes', () => {
   setupPlayback()
