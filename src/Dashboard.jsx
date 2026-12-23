@@ -4,6 +4,7 @@ import {
   UserRoundMinus, UserRoundPlus,
 } from 'lucide-react'
 import { formatTimer, parseDuration, SET_DURATION_MS } from './timer'
+import { joinOptions } from './session'
 import styles from './Dashboard.module.css'
 
 const instruments = new Map([['Drums', Drum], ['Guitar', Guitar], ['Bass', Guitar], ['Vocals', MicVocal]])
@@ -24,21 +25,78 @@ function Availability({ musician, onChange, onStage }) {
   )
 }
 
-function MusicianList({ musicians, onAvailability }) {
+function JoinForm({ person, options, onJoin, onCancel }) {
+  const [choice, setChoice] = useState(null)
+  const valid = options.includes(choice)
+
+  function confirm(event) {
+    event.preventDefault()
+    if (valid) onJoin(person.id, choice)
+  }
+
+  return (
+    <form className={styles.joinForm} aria-label={`Join current set — ${person.name} #${person.id}`}
+      onSubmit={confirm} onKeyDown={event => { if (event.key === 'Escape') onCancel() }}>
+      <fieldset>
+        <legend>Choose an instrument for this set only</legend>
+        {person.instruments.map(instrument => {
+          const occupied = !options.includes(instrument)
+          return (
+            <label key={instrument}>
+              <input type="radio" name="instrument" value={instrument}
+                disabled={occupied} autoFocus={instrument === options[0]}
+                checked={choice === instrument} onChange={() => setChoice(instrument)} />
+              {instrument}{occupied && ' (in use)'}
+            </label>
+          )
+        })}
+      </fieldset>
+      <button type="submit" className="primary" disabled={!valid}>Confirm join</button>
+      <button type="button" onClick={onCancel}>Cancel</button>
+    </form>
+  )
+}
+
+function MusicianList({ musicians, onAvailability, lineup, onJoin }) {
+  const [draft, setDraft] = useState(null)
+
+  function cancel() {
+    draft.trigger.focus()
+    setDraft(null)
+  }
+
   return (
     <ol className={styles.people}>
-      {musicians.map((person, index) => (
-        <li key={person.id}>
-          <span className={styles.position} aria-hidden="true">
-            {person.available ? String(index + 1).padStart(2, '0') : '—'}
-          </span>
-          <div>
-            <MusicianName musician={person} />
-            <small>{person.instruments.join(' · ')}</small>
-          </div>
-          <Availability musician={person} onChange={onAvailability} />
-        </li>
-      ))}
+      {musicians.map((person, index) => {
+        const options = onJoin && joinOptions(lineup, person)
+        const blocked = options?.length === 0
+        // Roster edits replace the person, discarding any unconfirmed choice.
+        const open = draft?.person === person
+        return (
+          <li key={person.id} className={onJoin && styles.candidate}>
+            <span className={styles.position} aria-hidden="true">
+              {person.available ? String(index + 1).padStart(2, '0') : '—'}
+            </span>
+            <div>
+              <MusicianName musician={person} />
+              <small>{person.instruments.join(' · ')}</small>
+              {blocked && <small id={`blocked-${person.id}`}>All instruments are already in use.</small>}
+            </div>
+            {onJoin && (
+              <button type="button" className={styles.join} disabled={blocked} aria-expanded={open}
+                aria-label={`Join current set — ${person.name} #${person.id}`}
+                aria-describedby={blocked ? `blocked-${person.id}` : undefined}
+                onClick={event => open ? cancel() : setDraft({ person, trigger: event.currentTarget })}>
+                Join current set
+              </button>
+            )}
+            <Availability musician={person} onChange={onAvailability} />
+            {open && onJoin && (
+              <JoinForm person={person} options={options} onJoin={onJoin} onCancel={cancel} />
+            )}
+          </li>
+        )
+      })}
     </ol>
   )
 }
@@ -206,9 +264,14 @@ function Assignments({ status, lineup, missing = [], roster, onEditStage, onAvai
 
 // The caller supplies the selection order, prepared or captured assignments, and history snapshots.
 export default function Dashboard({
-  waiting, unavailable, history, onRegister, onAvailability, roster, ...props
+  waiting, unavailable, history, onRegister, onAvailability, onJoin, roster, ...props
 }) {
   const canPlay = props.canPlay ?? (!roster && props.lineup.length > 0 && !props.missing?.length)
+  function confirmJoin(id, instrument) {
+    onJoin(id, instrument)
+    props.setHeadingRef?.current?.focus()
+  }
+
   return (
     <div className={styles.dashboard}>
       <Transport {...props} canPlay={canPlay} />
@@ -223,12 +286,16 @@ export default function Dashboard({
             </button>
           </div>
           {waiting.length
-            ? <MusicianList musicians={waiting} onAvailability={onAvailability} />
+            ? <MusicianList key={props.setNumber} musicians={waiting} onAvailability={onAvailability}
+                lineup={props.lineup} onJoin={onJoin && confirmJoin} />
             : <p>No one is waiting.</p>}
         </section>
 
         <section aria-label="Unavailable" className={styles.unavailable}>
           <h2>Unavailable <span>{unavailable.length}</span></h2>
+          {onJoin && unavailable.length > 0 && (
+            <p>Only available musicians who aren’t already on stage can join.</p>
+          )}
           {unavailable.length
             ? <MusicianList musicians={unavailable} onAvailability={onAvailability} />
             : <p>Everyone is available.</p>}

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { proposeLineup } from './rotation'
+import { proposeLineup, waitingByPriority } from './rotation'
 import { captureSet, sessionReducer, waitingMusicians } from './session'
 
 const start = () => sessionReducer(null, { type: 'start' })
@@ -132,6 +132,64 @@ const play = (session, proposal = proposeLineup(session)) =>
   sessionReducer(session, { type: 'play', proposal })
 const complete = (session, number = session.activeSet.number) =>
   sessionReducer(session, { type: 'completeSet', number })
+
+it('rechecks the live roster, participation and captured instruments before accepting a guest', () => {
+  const live = register(play(band()), 'Guest', ['  bAsS ', 'Flute', 'Piano'])
+  const join = { type: 'joinSet', activeSet: live.activeSet, id: 4, instrument: 'Flute' }
+  for (const action of [
+    { type: 'editMusician', id: 4, name: 'Guest', instruments: ['Piano'] },
+    { type: 'setAvailability', id: 4, available: false },
+    { type: 'removeMusician', id: 4 },
+  ]) {
+    const changed = sessionReducer(live, action)
+    expect(sessionReducer(changed, join)).toBe(changed)
+  }
+  const removed = sessionReducer(live, { type: 'removeMusician', id: 1 })
+  for (const instrument of ['bAsS', 'flute', 'Harp']) {
+    expect(sessionReducer(removed, { ...join, instrument })).toBe(removed)
+  }
+  const joined = sessionReducer(live, join)
+  expect(joined.activeSet.lineup).toHaveLength(4)
+  expect(sessionReducer(joined, join)).toBe(joined)
+  const again = { ...join, activeSet: joined.activeSet, instrument: 'Piano' }
+  expect(sessionReducer(joined, again)).toBe(joined)
+  const namesake = register(joined, 'Guest', ['FLUTE', 'Piano'])
+  expect(sessionReducer(namesake, { ...again, id: 5, instrument: 'FLUTE' })).toBe(namesake)
+  expect(sessionReducer(namesake, { ...again, id: 5 }).activeSet.lineup.at(-1).musician.id).toBe(5)
+})
+
+it('captures a guest for this set only and credits one turn on shared completion', () => {
+  const previous = complete(play(band()))
+  let session = play(previous)
+  session = register(session, 'Before', ['Keys'])
+  session = register(session, 'Guest', ['Flute', 'Bass'])
+  session = register(session, 'Next bassist')
+  const original = structuredClone(session)
+  const { activeSet, roster } = session
+  const joined = sessionReducer(session, { type: 'joinSet', activeSet, id: 5, instrument: 'Flute' })
+  expect(session).toEqual(original)
+  expect(joined.queue).toEqual(original.queue)
+  expect(joined.history).toEqual(original.history)
+  expect(waitingByPriority(joined).map(person => person.id)).toEqual([4, 6])
+  expect(joined.activeSet).toEqual({
+    ...activeSet, lineup: [...activeSet.lineup, { musician: roster[4], instrument: 'Flute' }],
+  })
+  const guest = joined.activeSet.lineup.at(-1).musician
+  expect(guest).not.toBe(roster[4])
+  expect(guest.instruments).not.toBe(roster[4].instruments)
+
+  const edited = sessionReducer(joined, { type: 'editMusician', id: 5, name: 'Lee', instruments: ['Bass'] })
+  const done = complete(edited)
+  expect(complete(done, 2)).toBe(done)
+  expect(done.queue).toEqual([4, 6, 1, 2, 3, 5])
+  expect(done.history).toEqual([joined.activeSet, ...original.history])
+  expect(done.history[0].lineup.at(-1)).toEqual({ musician: original.roster[4], instrument: 'Flute' })
+  expect(done.stage).toEqual(original.stage)
+  expect(done.roster[4].name).toBe('Lee')
+  // The later registrant still needs a first turn. The guest now waits with the band.
+  expect(proposeLineup(done).lineup.find(item => item.instrument === 'Bass').musician.id).toBe(6)
+  expect(waitingByPriority(done).map(person => person.id)).toEqual([4, 1, 5])
+})
 
 it('captures the session default at Play and preserves original timing across new defaults', () => {
   const setDuration = (session, durationMs) =>

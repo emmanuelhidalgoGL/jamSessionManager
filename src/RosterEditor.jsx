@@ -151,7 +151,9 @@ export default function RosterEditor({ session, dispatch, ref }) {
   return (
     <section className={styles.roster} aria-label="Musicians">
       <h2 className={styles.heading}>Musicians<em>.</em></h2>
-      <p>Listed in registration order. Changes during a set apply to upcoming sets.</p>
+      <p>{session.activeSet
+        ? 'New musicians enter the waiting queue. Choose Join current set there to invite them on stage. Edits apply to upcoming sets.'
+        : 'Listed in registration order. Changes during a set apply to upcoming sets.'}</p>
       <div className="columns">
         <MusicianForm
           key={editing?.id ?? 'new'}

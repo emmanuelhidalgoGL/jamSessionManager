@@ -26,6 +26,10 @@ export function captureSet(stage, durationMs = SET_DURATION_MS) {
   return { durationMs, stage: stage.map(slot => ({ ...slot })) }
 }
 
+function captureMusician(musician) {
+  return { ...musician, instruments: [...musician.instruments] }
+}
+
 function play(session, proposal) {
   if (!session || session.activeSet || !proposal?.canPlay) return session
   const { number, lineup, canPlay } = proposeLineup(session)
@@ -42,10 +46,28 @@ function play(session, proposal) {
     number,
     lineup: lineup.map(({ musician, ...slot }) => ({
       ...slot,
-      musician: { ...musician, instruments: [...musician.instruments] },
+      musician: captureMusician(musician),
     })),
   }
   return { ...session, activeSet }
+}
+
+const instrumentKey = name => name.trim().toLowerCase()
+
+export function joinOptions(lineup, musician) {
+  if (!musician?.available || lineup.some(item => item.musician.id === musician.id)) return []
+  const occupied = new Set(lineup.map(item => instrumentKey(item.instrument)))
+  return musician.instruments.filter(name => !occupied.has(instrumentKey(name)))
+}
+
+function joinSet(session, { activeSet, id, instrument }) {
+  if (!activeSet || activeSet !== session?.activeSet) return session
+  const musician = session.roster.find(person => person.id === id)
+  if (!joinOptions(activeSet.lineup, musician).includes(instrument)) return session
+
+  // A guest performs just this once without creating a stage slot.
+  const guest = { musician: captureMusician(musician), instrument }
+  return { ...session, activeSet: { ...activeSet, lineup: [...activeSet.lineup, guest] } }
 }
 
 function completeSet(session, number) {
@@ -84,6 +106,8 @@ export function sessionReducer(session, action) {
       return { ...session, durationMs: action.durationMs }
     case 'play':
       return play(session, action.proposal)
+    case 'joinSet':
+      return joinSet(session, action)
     case 'completeSet':
       return completeSet(session, action.number)
     case 'toggle':
