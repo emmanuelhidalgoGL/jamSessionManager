@@ -1,4 +1,5 @@
-import { useEffect, useReducer } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import { clearJam, loadJam, saveJam } from './jamStorage'
 import { proposeLineup } from './rotation'
 import { sessionReducer } from './session'
 import { createTimer, updateTimer } from './timer'
@@ -38,8 +39,42 @@ function playbackReducer(state, action) {
 
 const statuses = { stopped: 'Ready', running: 'Playing', paused: 'Paused' }
 
+function restorePlayback() {
+  const { snapshot, error } = loadJam()
+  if (!snapshot) return { session: null, timer: createTimer(), error }
+  const current = snapshot.timer.status === 'running'
+    ? playbackReducer(snapshot, { type: 'tick', activeSet: snapshot.session.activeSet, now: Date.now() })
+    : snapshot
+  return { ...current, saved: snapshot }
+}
+
+function samePlayback(previous, { session, timer, completion }) {
+  if (previous.session !== session || previous.completion !== completion) return false
+  // The absolute deadline already accounts for every display-only tick.
+  return !session || (previous.timer.status === timer.status &&
+    previous.timer.deadlineMs === timer.deadlineMs &&
+    (timer.status === 'running' || previous.timer.remainingMs === timer.remainingMs))
+}
+
+function useJamStorage(state) {
+  const [storageError, setStorageError] = useState(state.error)
+  const [attempt, retryStorage] = useReducer(value => value + 1, 0)
+  const last = useRef({ playback: state.saved ?? { session: null }, attempt: 0 })
+
+  useLayoutEffect(() => {
+    if (last.current.attempt === attempt && samePlayback(last.current.playback, state)) return
+    last.current = { playback: state, attempt }
+    // Retry the current operation, never a closure over an earlier jam.
+    setStorageError(state.session ? saveJam(state) : clearJam())
+  }, [state, attempt])
+
+  return { storageError, retryStorage }
+}
+
 export default function useSetPlayback() {
-  const [{ session, timer, completion }, dispatch] = useReducer(playbackReducer, { session: null, timer: createTimer() })
+  const [state, dispatch] = useReducer(playbackReducer, null, restorePlayback)
+  const { session, timer, completion } = state
+  const storage = useJamStorage(state)
   const activeSet = session?.activeSet
   const { deadlineMs } = timer
 
@@ -70,11 +105,12 @@ export default function useSetPlayback() {
     }
   }, [activeSet, deadlineMs])
 
-  if (!session) return { session, dispatch }
+  if (!session) return { session, dispatch, ...storage }
   const set = activeSet ?? proposeLineup(session)
   return {
     session,
     dispatch,
+    ...storage,
     playback: {
       setNumber: set.number,
       lineup: set.lineup,

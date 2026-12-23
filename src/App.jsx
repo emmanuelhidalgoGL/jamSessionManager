@@ -10,14 +10,28 @@ import useSetPlayback from './useSetPlayback'
 import { formatTimer, SET_DURATION_MS } from './timer'
 import turntable from './turntable.svg'
 
+const storageWarnings = {
+  unavailable: 'Can’t read browser storage. Your jam may be lost if you close or refresh this tab.',
+  invalid: 'Couldn’t restore the saved jam. Its data is incomplete or damaged.',
+  unsupported: 'This app can’t open the saved jam’s format.',
+  save: 'Couldn’t save this jam. Keep this tab open or you may lose changes.',
+  clear: 'Couldn’t clear the saved jam. It may return when you reopen the app.',
+}
+
 export default function App({ children }) {
-  const { session, dispatch, playback } = useSetPlayback()
+  const { session, dispatch, playback, storageError, retryStorage } = useSetPlayback()
   const setHeading = useRef(null)
   const stage = useRef(null)
   const roster = useRef(null)
 
+  function startSession(demo) {
+    if (storageError && !window.confirm('Starting a new jam may replace the saved jam in this browser. Continue?')) return
+    if (demo) loadDemoSession(dispatch)
+    else dispatch({ type: 'start' })
+  }
+
   function endSession() {
-    if (window.confirm('End this jam session? This will clear the stage, roster, queue and set history.')) {
+    if (window.confirm('End this jam session? This will clear the saved jam, including the stage, roster, queue and set history.')) {
       dispatch({ type: 'end' })
     }
   }
@@ -37,6 +51,14 @@ export default function App({ children }) {
           <span className="status"><i /> No active session</span>
         )}
       </header>
+
+      {storageError && (
+        <div className="storage-warning" role="alert">
+          {storageWarnings[storageError]}
+          {storageError === 'save' && <button onClick={retryStorage}>Retry saving</button>}
+          {storageError === 'clear' && <button onClick={retryStorage}>Retry clearing</button>}
+        </div>
+      )}
 
       {session ? (
         <main>
@@ -72,10 +94,10 @@ export default function App({ children }) {
             <h1>Ready to <em>jam?</em></h1>
             <p>Set up the stage, choose your instruments and get the next jam session going.</p>
             <div className="welcome-actions">
-              <button className="primary start" onClick={() => dispatch({ type: 'start' })}>
+              <button className="primary start" onClick={() => startSession(false)}>
                 Start jam session <ArrowRight aria-hidden="true" />
               </button>
-              <button className="demo" onClick={() => loadDemoSession(dispatch)}>
+              <button className="demo" onClick={() => startSession(true)}>
                 <Disc3 size={20} aria-hidden="true" /> Load demo session
               </button>
             </div>
@@ -85,7 +107,11 @@ export default function App({ children }) {
       )}
 
       <footer>
-        <span><Info size={17} aria-hidden="true" /> Refreshing this tab clears your session.</span>
+        <span><Info size={17} aria-hidden="true" />
+          {storageError
+            ? 'Browser storage needs attention. Check the warning above.'
+            : 'Jams are saved in this browser. Confirm End session to clear yours.'}
+        </span>
         <span><Timer size={18} aria-hidden="true" /> Set length {formatTimer({ remainingMs: session?.durationMs ?? SET_DURATION_MS })}</span>
       </footer>
     </div>

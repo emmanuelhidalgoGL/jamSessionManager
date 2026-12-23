@@ -1,16 +1,24 @@
 import { StrictMode } from 'react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
 import useSetPlayback from './useSetPlayback'
 import { loadDemoSession } from './demoSession'
 import { SET_DURATION_MS } from './session'
+import { JAM_KEY } from './jamStorage'
+
+// Node's built-in localStorage can shadow the browser store provided by jsdom.
+beforeEach(() => {
+  vi.stubGlobal('localStorage', jsdom.window.localStorage)
+})
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.restoreAllMocks()
+  localStorage.removeItem(JAM_KEY)
+  vi.unstubAllGlobals()
 })
 
 const button = name => screen.getByRole('button', { name })
@@ -34,7 +42,7 @@ function addMusician(name = 'Sam', instrumentName = 'Guitar') {
   expect(roster().getByText(name)).toBeTruthy()
 }
 
-it('starts empty, shows initial defaults, toggles one slot both ways and resets on remount', async () => {
+it('starts empty, toggles one slot both ways and restores committed edits on remount', async () => {
   const user = userEvent.setup()
   const view = render(<App />)
   expect(screen.queryByRole('switch')).toBeNull()
@@ -49,11 +57,13 @@ it('starts empty, shows initial defaults, toggles one slot both ways and resets 
   expect(flags()).toEqual([true, true, true, false])
   await user.click(guitar)
   addMusician()
+  await user.type(instrument(), 'Unsaved')
   view.unmount()
   render(<App />)
-  await user.click(start())
-  expect(screen.queryByText('Sam')).toBeNull()
-  expect(flags()).toEqual([true, true, true, false])
+  expect(button('Edit Sam #1')).toBeTruthy()
+  expect(flags()).toEqual([true, false, true, false])
+  expect(instrument().value).toBe('')
+  expect(screen.getByRole('contentinfo').textContent).toMatch(/saved in this browser.*Confirm End session/)
 })
 
 it('loads an editable demo stage and a waiting queue with competing and scarce players', async () => {
@@ -199,7 +209,7 @@ function editTime(minutes, seconds, action = 'Save') {
 }
 
 function expectNoCountdown() {
-  // jsdom schedules zero-delay selection events on input focus and blur.
+  // jsdom schedules zero-delay storage and selection events.
   advance(0)
   expect(vi.getTimerCount()).toBe(0)
 }
@@ -814,7 +824,7 @@ it('keeps the captured players through edits and pauses, then rotates once and w
   fireEvent.click(button('Pause'))
   expect(time()).toBe('11:59')
   expect(screen.getByText('Paused')).toBeTruthy()
-  expect(vi.getTimerCount()).toBe(0)
+  expectNoCountdown()
   fireEvent.click(button('Edit Luz #3'))
   fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Luz Lee' } })
   fireEvent.click(button('Save changes'))
@@ -839,7 +849,7 @@ it('keeps the captured players through edits and pauses, then rotates once and w
   advance(1)
   expect(screen.getByRole('status').textContent).toMatch(/Set 1 completed.*00:00/)
   expect(time()).toBe('12:00')
-  expect(vi.getTimerCount()).toBe(0)
+  expectNoCountdown()
   returnToTab()
   advance(SET_DURATION_MS)
   expect(screen.getByRole('heading', { name: /Set 2/ })).toBeTruthy()
@@ -942,7 +952,7 @@ it('keeps edits on cancellation and retires the old timer across end, restart an
   fireEvent.click(end())
   expect(confirm).toHaveBeenCalledTimes(2)
   expect(screen.queryByRole('switch')).toBeNull()
-  expect(vi.getTimerCount()).toBe(0)
+  expectNoCountdown()
   expect(remove).toHaveBeenCalledWith('visibilitychange', oldSync)
 
   fireEvent.click(demo())
@@ -954,6 +964,214 @@ it('keeps edits on cancellation and retires the old timer across end, restart an
   expect(screen.getByRole('heading', { name: /Set 1/ })).toBeTruthy()
   expect(button('Pause')).toBeTruthy()
   view.unmount()
-  expect(vi.getTimerCount()).toBe(0)
+  expectNoCountdown()
   expect(remove).toHaveBeenCalledWith('visibilitychange', currentSync())
+})
+
+const savedJam = () => JSON.parse(localStorage.getItem(JAM_KEY))
+
+function reopen(view, absence = 0) {
+  view.unmount()
+  skip(absence)
+  return render(<StrictMode><App /></StrictMode>)
+}
+
+it('restores a Ready demo with changed availability, waiting order, stage and length', () => {
+  const view = setupPlayback()
+  editTime('4', '15')
+  fireEvent.click(button('Remove Saxophone slot 5'))
+  fireEvent.click(button('Mark Elena unavailable (ID 4)'))
+  addMusician('Sam', 'Drums')
+  const band = prepared().getByRole('list').textContent
+  const before = savedJam()
+  const write = vi.spyOn(jsdom.window.Storage.prototype, 'setItem')
+  reopen(view, SET_DURATION_MS)
+  expect(screen.getByText('Ready')).toBeTruthy()
+  expect(time()).toBe('04:15')
+  expect(slots()).toHaveLength(4)
+  expect(unavailable().getByText('Elena')).toBeTruthy()
+  expect(prepared().getByRole('list').textContent).toBe(band)
+  expect(queueNames()).toEqual(['Tomás', 'Sofía', 'Sam'])
+  expect(savedJam()).toEqual(before)
+  expect(write).not.toHaveBeenCalled()
+  expectNoCountdown()
+})
+
+it('restores a subsecond pause, excluding the entire absence from the resumed timer', () => {
+  const view = setupPlayback()
+  editTime('0', '02')
+  fireEvent.click(button('Play'))
+  advance(1250)
+  fireEvent.click(button('Pause'))
+  reopen(view, SET_DURATION_MS)
+  expect(screen.getByText('Paused')).toBeTruthy()
+  expect(time()).toBe('00:01')
+  expectNoCountdown()
+  fireEvent.click(button('Resume'))
+  advance(749)
+  expect(time()).toBe('00:01')
+  advance(1)
+  expect(screen.getByText('Ready')).toBeTruthy()
+  expect(time()).toBe('00:02')
+})
+
+function playWithGuest() {
+  const view = setupPlayback()
+  editTime('0', '08')
+  fireEvent.click(button('Play'))
+  advance(8000)
+  fireEvent.click(button('Play'))
+  editTime('3', '00')
+  fireEvent.change(screen.getByLabelText('Other instruments'), { target: { value: 'Flute' } })
+  addMusician('Robin', 'Bass')
+  addMusician('Alex', 'Bass')
+  fireEvent.click(button('Join current set — Robin #7'))
+  fireEvent.click(queue().getByRole('radio', { name: 'Flute' }))
+  fireEvent.click(button('Confirm join'))
+  return view
+}
+
+it('keeps the captured flutist after roster edits and charges time away to the adjusted deadline', () => {
+  const view = playWithGuest()
+  fireEvent.click(button('Edit Robin #7'))
+  fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Rob' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Flute' }))
+  fireEvent.click(button('Save changes'))
+  const write = vi.spyOn(jsdom.window.Storage.prototype, 'setItem')
+  reopen(view, 30_000)
+  expect(screen.getByText('Playing')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: /Set 2/ })).toBeTruthy()
+  expect(time()).toBe('02:30')
+  expect(playing().getByText('Flute').closest('li').textContent).toContain('Robin #7')
+  expect(button('Edit Rob #7')).toBeTruthy()
+  expect(screen.queryByRole('switch', { name: /Flute slot/ })).toBeNull()
+  expect(history().getByRole('heading', { level: 3 }).textContent).toBe('Set 1')
+  advance(3000)
+  returnToTab()
+  expect(time()).toBe('02:27')
+  expect(write).not.toHaveBeenCalled()
+})
+
+it.each([180_000, 3_600_000])('settles one expired set after %i ms away and saves its rotation once', absence => {
+  const view = playWithGuest()
+  const { activeSet, history: earlier } = savedJam().session
+  const write = vi.spyOn(jsdom.window.Storage.prototype, 'setItem')
+  const restored = reopen(view, absence)
+  const completed = savedJam()
+  expect(completed.session.history).toEqual([activeSet, ...earlier])
+  expect(completed.session.queue).toEqual([2, 8, 6, 1, 3, 4, 5, 7])
+  expectNoCountdown()
+  reopen(restored, absence)
+  returnToTab()
+  expect(savedJam()).toEqual(completed)
+  expect(write).toHaveBeenCalledOnce()
+  expect(screen.getByRole('status').textContent).toContain('Set 2 completed')
+  expect(screen.getByRole('heading', { name: /Set 3/ })).toBeTruthy()
+  expect(screen.getByText('Ready')).toBeTruthy()
+  expect(time()).toBe('00:08')
+  expect(history().getByText('Flute').closest('li').textContent).toContain('Robin #7')
+  expect(prepared().getByText('Bass').closest('li').textContent).toContain('Alex #8')
+  expect(queueNames()).toEqual(['Luz', 'Sofía', 'Robin'])
+  expectNoCountdown()
+})
+
+it('keeps early completion and canceled session end, clearing just this jam on confirmation', () => {
+  const view = setupPlayback()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  fireEvent.click(button('Play'))
+  fireEvent.click(button('End set'))
+  const next = prepared().getByRole('list').textContent
+  const early = savedJam()
+  confirm.mockReturnValueOnce(false)
+  fireEvent.click(end())
+  const restored = reopen(view, SET_DURATION_MS)
+  expect(savedJam()).toEqual(early)
+  expect(screen.getByRole('status').textContent).toContain('Set 1 ended early')
+  expect(prepared().getByRole('list').textContent).toBe(next)
+  localStorage.setItem('other-app', 'keep')
+  fireEvent.click(end())
+  expect(savedJam()).toBeNull()
+  expect(localStorage.getItem('other-app')).toBe('keep')
+  localStorage.removeItem('other-app')
+  reopen(restored)
+  fireEvent.click(start())
+  addMusician()
+  expect(button('Edit Sam #1')).toBeTruthy()
+  expect(history().queryByRole('listitem')).toBeNull()
+  expect(savedJam().session.queue).toEqual([1])
+})
+
+it('warns before replacing an unreadable jam with either welcome action', () => {
+  localStorage.setItem(JAM_KEY, '{')
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  render(<StrictMode><App /></StrictMode>)
+  expect(screen.getByRole('alert').textContent).toMatch(/Couldn’t restore/)
+  fireEvent.click(start())
+  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/replace the saved jam/))
+  expect(localStorage.getItem(JAM_KEY)).toBe('{')
+  fireEvent.click(demo())
+  expect(confirm).toHaveBeenCalledTimes(2)
+  expect(savedJam().session.roster).toHaveLength(6)
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('allows playback with blocked storage and saves the latest state on retry', () => {
+  vi.useFakeTimers()
+  const blocked = vi.spyOn(jsdom.window.Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new DOMException('Blocked', 'SecurityError')
+  })
+  const blockedWrite = vi.spyOn(jsdom.window.Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Blocked', 'SecurityError')
+  })
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  render(<App />)
+  expect(screen.getByRole('alert').textContent).toMatch(/Can’t read browser storage/)
+  fireEvent.click(demo())
+  fireEvent.click(button('Play'))
+  advance(1000)
+  expect(time()).toBe('11:59')
+  expect(screen.getByRole('alert').textContent).toMatch(/Couldn’t save/)
+  expect(screen.getByRole('contentinfo').textContent).not.toContain('saved in this browser')
+  blocked.mockRestore()
+  blockedWrite.mockRestore()
+  fireEvent.click(button('Retry saving'))
+  expect(savedJam().timer.status).toBe('running')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('recovers from a full store on the next committed change', () => {
+  setupPlayback()
+  vi.spyOn(jsdom.window.Storage.prototype, 'setItem').mockImplementationOnce(() => {
+    throw new DOMException('Full', 'QuotaExceededError')
+  })
+  fireEvent.click(button('Play'))
+  expect(screen.getByRole('alert').textContent).toMatch(/Couldn’t save/)
+  expect(savedJam().timer.status).toBe('stopped')
+  fireEvent.click(button('Pause'))
+  expect(savedJam().timer.status).toBe('paused')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('reports failed deletion on welcome and retires the retry when a new jam starts', () => {
+  setupPlayback()
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const remove = vi.spyOn(jsdom.window.Storage.prototype, 'removeItem')
+  function failedEnd() {
+    remove.mockImplementationOnce(() => { throw new Error('Blocked') })
+    fireEvent.click(end())
+    expect(start()).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toMatch(/may return/)
+    expect(savedJam()).toBeTruthy()
+    return button('Retry clearing')
+  }
+  fireEvent.click(failedEnd())
+  expect(savedJam()).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(demo())
+  const oldRetry = failedEnd()
+  fireEvent.click(start())
+  expect(oldRetry.isConnected).toBe(false)
+  fireEvent.click(oldRetry)
+  expect(savedJam().session.roster).toEqual([])
+  expect(remove).toHaveBeenCalledTimes(3)
 })
