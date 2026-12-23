@@ -7,11 +7,14 @@ function playbackReducer(state, action) {
   const { session, timer } = state
   if (action.type === 'setDuration' && action.session !== session) return state
   if (action.type === 'adjust' && action.status !== timer.status) return state
-  if (['tick', 'pause', 'resume', 'adjust'].includes(action.type)) {
+  if (['tick', 'pause', 'resume', 'adjust', 'joinSet'].includes(action.type)) {
     // Set numbers repeat after a restart. Only the captured set owns this clock.
     if (!session?.activeSet || action.activeSet !== session.activeSet) return state
-    const result = updateTimer(timer, action.type, action.now, action.durationMs)
-    if (!result.expiredNow) return { session, timer: result.timer }
+    const joining = action.type === 'joinSet'
+    const result = updateTimer(timer, joining ? 'tick' : action.type, action.now, action.durationMs)
+    if (!result.expiredNow) {
+      return { session: joining ? sessionReducer(session, action) : session, timer: result.timer }
+    }
     return {
       session: sessionReducer(session, { type: 'completeSet', number: session.activeSet.number }),
       timer: createTimer(session.durationMs),
@@ -75,6 +78,8 @@ export default function useSetPlayback() {
       durationMs: session.durationMs,
       remainingMs: timer.remainingMs,
       timeUp: !activeSet && session.history.length > 0,
+      onJoin: activeSet ? (id, instrument) =>
+        dispatch({ type: 'joinSet', activeSet, id, instrument, now: Date.now() }) : undefined,
       onPlay: () => dispatch({ type: 'play', proposal: set, now: Date.now() }),
       onPause: () => dispatch({ type: 'pause', activeSet, now: Date.now() }),
       onResume: () => dispatch({ type: 'resume', activeSet, now: Date.now() }),
