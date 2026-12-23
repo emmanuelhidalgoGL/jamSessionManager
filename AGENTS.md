@@ -6,10 +6,10 @@ Use the current GitHub issue in `emmanuelhidalgoGL/jamSessionManager` for scope,
 
 These come from issues #1–6. Follow later approved requirements when they change.
 
-- A session is the event. A set is one performance. The MVP runs in one browser tab with in-memory React state. Refresh or confirmed session end clears it.
+- A session is the event. A set is one performance. One manager uses one tab. Save the jam automatically in this browser and restore it on refresh or reopen. Only confirming End session clears the saved jam. Warn if storage fails and keep the jam usable in memory.
 - Identify musicians by ID. When preparing a lineup, cover required slots first, try alternate assignments, and use each eligible person at most once. Favor first turns, then longest waiting, then registration order. Keep selection logic independently testable.
 - Proposals do not advance the queue. Revalidate before Play. Capture the playing lineup and preserve completed history across edits. Only completion advances rotation.
-- One shared duration defines 12 minutes. Use elapsed time excluding pauses. Complete once even after a background delay. The next set waits for Play.
+- The default set length is 12 minutes. Preserve the configured length and current set adjustments. Playing time includes time away from the app. Paused time stays frozen. Complete once even after a background delay or reopening. The next set waits for Play.
 
 ## Issue workflow
 
