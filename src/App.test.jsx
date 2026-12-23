@@ -12,7 +12,9 @@ afterEach(() => {
 
 const button = name => screen.getByRole('button', { name })
 const start = () => button(/start jam session/i)
+const demo = () => button('Load demo session')
 const end = () => button(/end session/i)
+const queue = () => within(screen.getByRole('list', { name: /waiting queue/i }))
 const slots = () => within(screen.getByRole('region', { name: /instrument slots/i })).getAllByRole('switch')
 const instrument = () => screen.getByRole('textbox', { name: /instrument name/i })
 
@@ -43,6 +45,62 @@ it('starts empty, shows fixed defaults, toggles one slot both ways and resets on
   await user.click(start())
   expect(screen.queryByText('Sam')).toBeNull()
   expect(flags()).toEqual([true, true, true, false])
+})
+
+it('loads an editable demo stage and a waiting queue with competing and scarce players', async () => {
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(demo())
+  expect(screen.queryByRole('button', { name: 'Load demo session' })).toBeNull()
+  expect(screen.getByRole('switch', { name: /bass slot/i }).checked).toBe(true)
+  const sax = screen.getByRole('switch', { name: /saxophone slot/i })
+  expect(sax.checked).toBe(false)
+  expect(screen.getByRole('checkbox', { name: 'Saxophone' })).toBeTruthy()
+
+  const rows = queue().getAllByRole('listitem')
+  const names = ['Maya', 'Nico', 'Luz', 'Elena', 'Tomás', 'Sofía']
+  expect(rows).toHaveLength(names.length)
+  rows.forEach((row, index) => {
+    expect(within(row).getByText(names[index])).toBeTruthy()
+    expect(within(row).getByRole('switch').checked).toBe(true)
+  })
+  expect(queue().getAllByText(/Guitar/)).toHaveLength(2)
+  expect(within(rows[0]).getByText('Guitar · Vocals')).toBeTruthy()
+  expect(queue().getAllByText(/Bass/)).toHaveLength(1)
+  expect(queue().getByText('Saxophone')).toBeTruthy()
+
+  await user.click(sax)
+  expect(sax.checked).toBe(true)
+  await user.click(button(/remove saxophone slot/i))
+  expect(screen.queryByRole('switch', { name: /saxophone slot/i })).toBeNull()
+  expect(queue().getByText('Saxophone')).toBeTruthy()
+})
+
+it('keeps demo edits local and starts fresh for both ordinary and demo sessions', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  render(<App />)
+  await user.click(demo())
+  await user.click(button('Edit Maya #1'))
+  await user.type(screen.getByLabelText('Display name'), ' Lee')
+  await user.click(button('Save changes'))
+  addMusician()
+  const rows = queue().getAllByRole('listitem')
+  expect(within(rows[0]).getByText('Maya Lee')).toBeTruthy()
+  expect(within(rows[6]).getByRole('button', { name: 'Edit Sam #7' })).toBeTruthy()
+  await user.click(button(/remove saxophone slot/i))
+  await user.click(end())
+
+  await user.click(start())
+  expect(slots()).toHaveLength(4)
+  expect(screen.getByText('No musicians waiting')).toBeTruthy()
+  await user.click(end())
+
+  await user.click(demo())
+  expect(screen.getByRole('switch', { name: /saxophone slot/i }).checked).toBe(false)
+  expect(queue().getAllByRole('listitem')).toHaveLength(6)
+  expect(button('Edit Maya #1')).toBeTruthy()
+  expect(queue().queryByText('Sam')).toBeNull()
 })
 
 it('adds distinguishable extra slots and preserves the remaining one on removal', async () => {

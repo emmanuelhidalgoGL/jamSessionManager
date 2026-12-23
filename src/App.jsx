@@ -1,7 +1,8 @@
 import { useReducer } from 'react'
-import { ArrowRight, AudioLines, CircleStop, Info, Timer } from 'lucide-react'
+import { ArrowRight, AudioLines, CircleStop, Disc3, Info, Timer } from 'lucide-react'
 import StageEditor from './StageEditor'
 import RosterEditor from './RosterEditor'
+import { loadDemoSession } from './demoSession'
 import { SET_DURATION_MS, sessionReducer } from './session'
 import turntable from './turntable.svg'
 
@@ -41,9 +42,14 @@ export default function App({ children }) {
           <div className="intro">
             <h1>Ready to <em>jam?</em></h1>
             <p>Set up the stage, choose your instruments and get the next jam session going.</p>
-            <button className="primary start" onClick={() => dispatch({ type: 'start' })}>
-              Start jam session <ArrowRight aria-hidden="true" />
-            </button>
+            <div className="welcome-actions">
+              <button className="primary start" onClick={() => dispatch({ type: 'start' })}>
+                Start jam session <ArrowRight aria-hidden="true" />
+              </button>
+              <button className="demo" onClick={() => loadDemoSession(dispatch)}>
+                <Disc3 size={20} aria-hidden="true" /> Load demo session
+              </button>
+            </div>
           </div>
           <img className="deck" src={turntable} alt="" />
         </main>

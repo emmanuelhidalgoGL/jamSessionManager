@@ -97,9 +97,21 @@ p { color: var(--subtle); font-size: 18px; line-height: 1.6; }
 }
 .primary:hover:not(:disabled) { background: #393a36; }
 .primary:disabled { background: #deded6; color: #676760; cursor: default; }
-.start { font-size: 18px; gap: 32px; padding: 18px 25px; }
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.welcome-actions button { flex-grow: 1; }
+.start { font-size: 18px; gap: 18px; padding: 18px 20px; }
 .start svg { transition: transform .2s; }
 .start:hover svg { transform: translateX(4px); }
+.demo {
+  padding: 14px 16px;
+  border: 1px solid #b8b6ac;
+  border-radius: 12px;
+}
+.demo:hover { background: #e9e6db; }
 .deck { display: block; width: 100%; }
 
 .end {
@@ -223,7 +235,8 @@ form button { width: 100%; }
   h1 { font-size: min(12.8vw, 76px); line-height: 1; }
   .intro em { display: inline; }
   .intro p { margin: 16px auto 23px; max-width: 320px; }
-  .start { margin: auto; font-size: 16px; padding: 15px 21px; }
+  .welcome-actions { max-width: 320px; margin: auto; }
+  .start { font-size: 16px; padding: 15px 21px; }
   footer { flex-direction: column-reverse; padding: 18px 0; gap: 9px; font-size: 13px; }
   footer span { gap: 6px; }
   .end { font-size: 13px; padding: 11px 9px; gap: 6px; }
