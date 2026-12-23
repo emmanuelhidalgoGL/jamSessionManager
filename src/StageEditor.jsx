@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
 import { Drum, Guitar, MicVocal, Music2, Plus, Timer, Trash2 } from 'lucide-react'
-import { SET_DURATION_MS } from './session'
+import { formatTimer, SET_DURATION_MS } from './timer'
 
 const icons = new Map([['Drums', Drum], ['Guitar', Guitar], ['Bass', Guitar], ['Vocals', MicVocal]])
 
-export default function StageEditor({ stage, dispatch }) {
+export default function StageEditor({ stage, durationMs = SET_DURATION_MS, dispatch }) {
   const [name, setName] = useState('')
   const [required, setRequired] = useState(false)
   const input = useRef(null)
@@ -28,7 +28,7 @@ export default function StageEditor({ stage, dispatch }) {
         <div className="duration">
           <Timer aria-hidden="true" size={23} />
           <span>Set length</span>
-          <strong>{SET_DURATION_MS / 60000}:00</strong>
+          <strong>{formatTimer({ remainingMs: durationMs })}</strong>
         </div>
       </div>
       <p>Choose which instruments each set needs. Changes apply to upcoming sets.</p>

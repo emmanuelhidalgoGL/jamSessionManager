@@ -6,7 +6,7 @@ import '@fontsource-variable/dm-sans/index.css'
 import '../styles.css'
 import styles from '../Dashboard.module.css'
 import Dashboard from '../Dashboard'
-import { SET_DURATION_MS } from '../session'
+import { formatTimer, SET_DURATION_MS } from '../timer'
 
 const lineup = [
   { musician: { id: 1, name: 'Nina Cruz', instruments: ['Drums'], available: true }, instrument: 'Drums' },
@@ -84,7 +84,7 @@ function Preview() {
       </main>
       <footer>
         <span><Info size={17} aria-hidden="true" /> Preview with sample data and a fixed clock.</span>
-        <span><Timer size={18} aria-hidden="true" /> {SET_DURATION_MS / 60000}-minute sets</span>
+        <span><Timer size={18} aria-hidden="true" /> Set length {formatTimer({ remainingMs: SET_DURATION_MS })}</span>
       </footer>
       <dialog ref={dialog} aria-labelledby="request">
         <h2 id="request">{message}</h2>

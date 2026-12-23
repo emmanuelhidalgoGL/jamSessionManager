@@ -1,8 +1,10 @@
 import { StrictMode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
+import useSetPlayback from './useSetPlayback'
+import { loadDemoSession } from './demoSession'
 import { SET_DURATION_MS } from './session'
 
 afterEach(() => {
@@ -32,7 +34,7 @@ function addMusician(name = 'Sam', instrumentName = 'Guitar') {
   expect(roster().getByText(name)).toBeTruthy()
 }
 
-it('starts empty, shows fixed defaults, toggles one slot both ways and resets on remount', async () => {
+it('starts empty, shows initial defaults, toggles one slot both ways and resets on remount', async () => {
   const user = userEvent.setup()
   const view = render(<App />)
   expect(screen.queryByRole('switch')).toBeNull()
@@ -188,6 +190,155 @@ function setupPlayback() {
   fireEvent.click(demo())
   return view
 }
+
+function editTime(minutes, seconds, action = 'Save') {
+  fireEvent.click(button(/^Edit (set length|time remaining)$/))
+  fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: minutes } })
+  fireEvent.change(screen.getByLabelText('Seconds'), { target: { value: seconds } })
+  if (action) fireEvent.click(button(action))
+}
+
+function expectNoCountdown() {
+  // jsdom schedules zero-delay selection events on input focus and blur.
+  advance(0)
+  expect(vi.getTimerCount()).toBe(0)
+}
+
+it('keeps the Ready default through incomplete lineups and resets it with the session', () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  render(<App />)
+  fireEvent.click(start())
+  expect(button('Play').disabled).toBe(true)
+  editTime('0', '30')
+  expect(time()).toBe('00:30')
+  fireEvent.click(slots()[0])
+  addMusician()
+  expect(time()).toBe('00:30')
+  editTime('15', '45')
+  expect(time()).toBe('15:45')
+  expect(screen.getByRole('region', { name: 'Stage setup' }).textContent).toContain('15:45')
+  expect(screen.getByRole('contentinfo').textContent).toContain('15:45')
+  editTime('-5', '00')
+  expect(time()).toBe('15:45')
+  fireEvent.click(end())
+  fireEvent.click(demo())
+  expect(time()).toBe('12:00')
+  expect(screen.queryByLabelText('Minutes')).toBeNull()
+  editTime('1', '00')
+  fireEvent.click(end())
+  fireEvent.click(start())
+  expect(time()).toBe('12:00')
+})
+
+it('can extend past the old deadline, cancel and adjust both ways without changing the band', () => {
+  setupPlayback()
+  editTime('0', '05')
+  fireEvent.click(button('Play'))
+  advance(5000)
+  fireEvent.click(button('Play'))
+  const lineup = playing().getByRole('list').textContent
+  const waiting = queueNames()
+  const completed = history().getByRole('list').textContent
+
+  editTime('0', '20', null)
+  advance(2000)
+  expect(time()).toBe('00:03')
+  fireEvent.click(button('Save'))
+  advance(4000)
+  expect(time()).toBe('00:16')
+  expect(vi.getTimerCount()).toBe(1)
+  editTime('0', '00')
+  advance(2000)
+  fireEvent.click(button('Cancel'))
+  expect(time()).toBe('00:14')
+  editTime('0', '10')
+  expect(time()).toBe('00:10')
+  expect(screen.getByText('Playing')).toBeTruthy()
+  fireEvent.click(button('Pause'))
+  editTime('0', '03')
+  expect(time()).toBe('00:03')
+  editTime('1', '02')
+  editTime('0', '20', null)
+  advance(90_000)
+  fireEvent.click(button('Cancel'))
+  expect(time()).toBe('01:02')
+  expect(screen.getByText('Paused')).toBeTruthy()
+  expectNoCountdown()
+  expect(playing().getByRole('list').textContent).toBe(lineup)
+  expect(queueNames()).toEqual(waiting)
+  expect(history().getByRole('list').textContent).toBe(completed)
+  expect(screen.getByRole('contentinfo').textContent).toContain('00:05')
+  fireEvent.click(button('Resume'))
+  advance(1000)
+  expect(time()).toBe('01:01')
+})
+
+it('expires an adjusted set once across pause and background delay and restores the default', () => {
+  setupPlayback()
+  editTime('5', '00')
+  fireEvent.click(button('Play'))
+  editTime('0', '30')
+  advance(4250)
+  fireEvent.click(button('Pause'))
+  skip(600_000)
+  fireEvent.click(button('Resume'))
+  advance(25_749)
+  expect(time()).toBe('00:01')
+  fireEvent.click(button('Edit time remaining'))
+  skip(120_000)
+  returnToTab()
+  returnToTab()
+  expect(screen.queryByLabelText('Minutes')).toBeNull()
+  expect(history().getAllByRole('heading', { level: 3 })).toHaveLength(1)
+  expect(queueNames()).toEqual(['Nico'])
+  expect(prepared().getByText('Sofía')).toBeTruthy()
+  expectNoCountdown()
+  advance(600_000)
+  expect(time()).toBe('05:00')
+  fireEvent.click(button('Play'))
+  advance(1000)
+  expect(time()).toBe('04:59')
+})
+
+it('completes instead of extending when Save arrives at the exact deadline before a tick', () => {
+  setupPlayback()
+  editTime('0', '10')
+  fireEvent.click(button('Play'))
+  editTime('1', '00', null)
+  skip(10_000)
+  fireEvent.click(button('Save'))
+  expect(screen.getByRole('status').textContent).toContain('Set 1 completed')
+  expect(time()).toBe('00:10')
+  expectNoCountdown()
+})
+
+it('rejects stale edits across modes, set changes and session restarts with repeated set numbers', () => {
+  vi.useFakeTimers()
+  const { result } = renderHook(useSetPlayback)
+  const playback = () => result.current.playback
+  const startDemo = () => act(() => loadDemoSession(result.current.dispatch))
+  startDemo()
+  const ready = playback()
+  act(() => ready.onPlay())
+  const first = playback()
+  act(() => first.onPause())
+  act(() => first.onEditTime(1000, Date.now()))
+  expect(playback().remainingMs).toBe(SET_DURATION_MS)
+  act(() => playback().onResume())
+  advance(SET_DURATION_MS)
+  act(() => ready.onEditTime(1000, Date.now()))
+  expect(playback().remainingMs).toBe(SET_DURATION_MS)
+  act(() => playback().onPlay())
+  act(() => first.onEditTime(1000, Date.now()))
+  expect(playback().remainingMs).toBe(SET_DURATION_MS)
+  act(() => result.current.dispatch({ type: 'end' }))
+  startDemo()
+  act(() => ready.onEditTime(1000, Date.now()))
+  expect(playback().remainingMs).toBe(SET_DURATION_MS)
+  act(() => playback().onPlay())
+  act(() => first.onEditTime(1000, Date.now()))
+  expect(playback().remainingMs).toBe(SET_DURATION_MS)
+})
 
 it('rotates registered guitarists after the first set and waits for Play to start the second', () => {
   function expectLineup(region, guitarist) {

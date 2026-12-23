@@ -1,9 +1,9 @@
+import { useRef, useState } from 'react'
 import {
-  BellRing, Drum, Guitar, MicVocal, Music2, Pause, Play, SlidersHorizontal,
+  BellRing, Drum, Guitar, MicVocal, Music2, Pause, Pencil, Play, SlidersHorizontal,
   UserRoundMinus, UserRoundPlus,
 } from 'lucide-react'
-import { SET_DURATION_MS } from './session'
-import { formatTimer } from './timer'
+import { formatTimer, parseDuration, SET_DURATION_MS } from './timer'
 import styles from './Dashboard.module.css'
 
 const instruments = new Map([['Drums', Drum], ['Guitar', Guitar], ['Bass', Guitar], ['Vocals', MicVocal]])
@@ -43,13 +43,81 @@ function MusicianList({ musicians, onAvailability }) {
   )
 }
 
+function TimeEditor({ prepared, clock, durationMs, onEditTime }) {
+  const trigger = useRef(null)
+  const [draft, setDraft] = useState(null)
+  const [invalid, setInvalid] = useState(null)
+  const label = prepared ? 'Edit set length' : 'Edit time remaining'
+
+  function close() {
+    setDraft(null)
+    setInvalid(null)
+    trigger.current.focus()
+  }
+
+  function toggle() {
+    if (draft) return close()
+    const [minutes, seconds] = clock.split(':')
+    setDraft({ minutes, seconds })
+  }
+
+  function save(event) {
+    event.preventDefault()
+    const now = Date.now()
+    const result = parseDuration(draft, now)
+    if (result.error) {
+      setInvalid(result)
+      event.currentTarget.elements[result.field].focus()
+      return
+    }
+    onEditTime(result.durationMs, now)
+    close()
+  }
+
+  return (
+    <>
+      <button ref={trigger} className={styles.editTime} type="button" aria-expanded={!!draft} onClick={toggle}>
+        <Pencil size={15} aria-hidden="true" /> {label}
+      </button>
+      {draft && (
+        <form className={styles.timeEditor} aria-label={label} onSubmit={save}
+          onKeyDown={event => { if (event.key === 'Escape') close() }}>
+          <div>
+            <h2>{prepared ? 'Set length' : 'Time remaining'}</h2>
+            <p>{prepared
+              ? 'Applies to this and all later sets in this session.'
+              : `This set only. Later sets start at ${formatTimer({ remainingMs: durationMs })}.`}</p>
+          </div>
+          {['minutes', 'seconds'].map(field => (
+            <label key={field}>
+              {field === 'minutes' ? 'Minutes' : 'Seconds'}
+              <input type="text" name={field} inputMode="numeric" autoComplete="off"
+                autoFocus={field === 'minutes'} value={draft[field]}
+                aria-invalid={invalid?.field === field}
+                aria-describedby={invalid?.field === field ? 'time-error' : undefined}
+                onChange={event => {
+                  setDraft({ ...draft, [field]: event.target.value })
+                  setInvalid(null)
+                }} />
+            </label>
+          ))}
+          <button className="primary" type="submit">Save</button>
+          <button type="button" onClick={close}>Cancel</button>
+          {invalid && <p id="time-error" className={styles.warning} role="alert">{invalid.error}</p>}
+        </form>
+      )}
+    </>
+  )
+}
+
 function Transport({
-  setNumber, status, remainingMs = SET_DURATION_MS, canPlay, timeUp, setHeadingRef,
-  onPlay, onPause, onResume,
+  setNumber, status, durationMs = SET_DURATION_MS, remainingMs = durationMs, canPlay, timeUp, setHeadingRef,
+  onPlay, onPause, onResume, onEditTime,
 }) {
   const prepared = status === 'Ready'
   const playing = status === 'Playing'
   const Action = playing ? Pause : Play
+  const clock = formatTimer({ remainingMs: Math.max(0, remainingMs) })
   return (
     <>
       <div className={styles.console}>
@@ -58,7 +126,7 @@ function Transport({
           <h1 tabIndex={-1} ref={setHeadingRef}>Set {setNumber}<em>.</em></h1>
         </div>
         <div className={styles.timer} role="timer" aria-label="Time remaining">
-          {formatTimer({ remainingMs: Math.max(0, remainingMs) })}
+          <span style={{ '--digits': clock.length }}>{clock}</span>
         </div>
         {/* A press held through expiry must not land on the next set’s Play button. */}
         <button key={setNumber} type="button" disabled={prepared && !canPlay} className={styles.transport}
@@ -66,6 +134,10 @@ function Transport({
           <Action size={21} fill="currentColor" aria-hidden="true" />
           {prepared ? 'Play' : playing ? 'Pause' : 'Resume'}
         </button>
+        {onEditTime && (
+          <TimeEditor key={`${setNumber}-${status}`} prepared={prepared}
+            clock={clock} durationMs={durationMs} onEditTime={onEditTime} />
+        )}
         <div className={styles.record} aria-hidden="true" />
       </div>
 

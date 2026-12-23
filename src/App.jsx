@@ -7,7 +7,7 @@ import Dashboard from './Dashboard'
 import styles from './Dashboard.module.css'
 import { waitingByPriority } from './rotation'
 import useSetPlayback from './useSetPlayback'
-import { SET_DURATION_MS } from './session'
+import { formatTimer, SET_DURATION_MS } from './timer'
 import turntable from './turntable.svg'
 
 export default function App({ children }) {
@@ -59,7 +59,7 @@ export default function App({ children }) {
               </button>
             </div>
             <section ref={stage} tabIndex={-1} aria-label="Stage setup">
-              <StageEditor stage={session.stage} dispatch={dispatch} />
+              <StageEditor stage={session.stage} durationMs={session.durationMs} dispatch={dispatch} />
             </section>
             <RosterEditor ref={roster} session={session} dispatch={dispatch} />
           </div>
@@ -85,7 +85,7 @@ export default function App({ children }) {
 
       <footer>
         <span><Info size={17} aria-hidden="true" /> Refreshing this tab clears your session.</span>
-        <span><Timer size={18} aria-hidden="true" /> {SET_DURATION_MS / 60000}-minute sets</span>
+        <span><Timer size={18} aria-hidden="true" /> Set length {formatTimer({ remainingMs: session?.durationMs ?? SET_DURATION_MS })}</span>
       </footer>
     </div>
   )

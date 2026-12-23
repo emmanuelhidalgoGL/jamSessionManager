@@ -14,7 +14,7 @@ it('creates a fresh default stage for each event', () => {
   expect(start().stage[0]).not.toBe(stage[0])
 })
 
-it('captures the fixed set duration and isolates a playing set from upcoming edits', () => {
+it('captures the initial set duration and isolates a playing set from upcoming edits', () => {
   let session = start()
   session.activeSet = captureSet(session.stage)
   session.activeSet.stage.forEach((slot, index) => {
@@ -132,6 +132,23 @@ const play = (session, proposal = proposeLineup(session)) =>
   sessionReducer(session, { type: 'play', proposal })
 const complete = (session, number = session.activeSet.number) =>
   sessionReducer(session, { type: 'completeSet', number })
+
+it('captures the session default at Play and preserves original timing across new defaults', () => {
+  const setDuration = (session, durationMs) =>
+    sessionReducer(session, { type: 'setDuration', durationMs, now: 1000 })
+  const ready = setDuration(band(), 300_000)
+  for (const invalid of [0, -1000, 1500, Number.MAX_SAFE_INTEGER]) {
+    expect(setDuration(ready, invalid)).toBe(ready)
+  }
+  const playing = play(ready)
+  expect(playing.activeSet.durationMs).toBe(300_000)
+  expect(setDuration(playing, 30_000)).toBe(playing)
+  const next = play(setDuration(complete(playing), 30_000))
+  expect(next.activeSet.durationMs).toBe(30_000)
+  expect(next.history[0]).toBe(playing.activeSet)
+  expect(next.history[0].durationMs).toBe(300_000)
+  expect(start().durationMs).toBe(720_000)
+})
 
 it('rotates other roles around a sole bassist, then alternates bassists as soon as a second joins', () => {
   let session = register(band(), 'Guitarist B', ['Guitar'])
