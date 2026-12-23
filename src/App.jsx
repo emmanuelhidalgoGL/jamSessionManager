@@ -1,14 +1,20 @@
-import { ArrowRight, AudioLines, CircleStop, Disc3, Info, Timer } from 'lucide-react'
+import { useRef } from 'react'
+import { ArrowRight, ArrowUp, AudioLines, CircleStop, Disc3, Info, Timer } from 'lucide-react'
 import StageEditor from './StageEditor'
 import RosterEditor from './RosterEditor'
 import { loadDemoSession } from './demoSession'
-import { Playback } from './Dashboard'
+import Dashboard from './Dashboard'
+import styles from './Dashboard.module.css'
+import { waitingByPriority } from './rotation'
 import useSetPlayback from './useSetPlayback'
 import { SET_DURATION_MS } from './session'
 import turntable from './turntable.svg'
 
 export default function App({ children }) {
   const { session, dispatch, playback } = useSetPlayback()
+  const setHeading = useRef(null)
+  const stage = useRef(null)
+  const roster = useRef(null)
 
   function endSession() {
     if (window.confirm('End this jam session? This will clear the stage, roster, queue and set history.')) {
@@ -33,10 +39,30 @@ export default function App({ children }) {
       </header>
 
       {session ? (
-        <main className="editor">
-          <Playback {...playback} />
-          <StageEditor stage={session.stage} dispatch={dispatch} />
-          <RosterEditor session={session} dispatch={dispatch} />
+        <main>
+          <Dashboard
+            {...playback}
+            setHeadingRef={setHeading}
+            waiting={waitingByPriority(session)}
+            unavailable={session.roster.filter(person => !person.available)}
+            roster={session.roster}
+            history={session.history}
+            onEditStage={() => stage.current.focus()}
+            onRegister={() => roster.current.register()}
+            onAvailability={(id, available) => dispatch({ type: 'setAvailability', id, available })}
+          />
+          <div className="editor">
+            <div className={styles.editorNav}>
+              {playback.timeUp && <strong aria-hidden="true">Time’s up!</strong>}
+              <button type="button" onClick={() => setHeading.current.focus()}>
+                <ArrowUp size={18} aria-hidden="true" /> Back to dashboard
+              </button>
+            </div>
+            <section ref={stage} tabIndex={-1} aria-label="Stage setup">
+              <StageEditor stage={session.stage} dispatch={dispatch} />
+            </section>
+            <RosterEditor ref={roster} session={session} dispatch={dispatch} />
+          </div>
           {children}
         </main>
       ) : (

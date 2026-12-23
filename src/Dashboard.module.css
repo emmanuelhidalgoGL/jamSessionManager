@@ -15,6 +15,29 @@
 .preview dialog p { margin: 14px 0 22px; font-size: 16px; }
 
 .dashboard { padding: 30px 0 60px; overflow-wrap: anywhere; }
+.dashboard + :global(.editor) { padding-top: 0; }
+.editorNav {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+  background: var(--paper);
+  border-block: 1px solid var(--rule);
+  margin-bottom: 28px;
+}
+.editorNav strong {
+  margin-right: auto;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #ffcf4b;
+  font-size: 14px;
+}
+.editorNav button { min-height: 46px; font-size: 14px; gap: 6px; }
+.editorNav button:hover { text-decoration: underline; }
+.editorNav ~ section, .editorNav ~ section :focus { scroll-margin-top: 60px; }
 .dashboard p { font-size: 15px; }
 .console {
   background: var(--ink);
@@ -44,6 +67,7 @@
 .status[data-status="Playing"]::before { background: #79e49e; }
 .status[data-status="Paused"]::before { background: #ff835b; }
 .console h1 { margin-top: 6px; font-size: clamp(44px, 5vw, 68px); }
+.console h1:focus-visible { outline-color: var(--paper); }
 .timer {
   text-align: center;
   font: 750 clamp(78px, 8.7vw, 116px)/1 var(--display);
@@ -102,6 +126,7 @@
 }
 .warning { color: #882808; background: #ffe6d8; }
 .warning p { color: inherit; }
+.warning + .people { margin-top: 12px; }
 
 .columns {
   display: grid;
@@ -113,6 +138,7 @@
 .columns h2 { margin-bottom: 18px; }
 .heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -139,6 +165,7 @@
   border-bottom: 1px solid var(--rule);
 }
 .people b { font-size: 17px; }
+.musicianId { margin-left: 4px; color: var(--subtle); font: 13px monospace; }
 .people small { display: block; color: var(--subtle); font-size: 14px; }
 .position { font: 15px monospace; color: var(--subtle); min-width: 26px; text-align: center; }
 .icon, .availability {
@@ -155,16 +182,17 @@
 .icon[data-instrument="Guitar"] { background: #ffdf7e; }
 .icon[data-instrument="Bass"] { background: #cedfcc; transform: scaleX(-1); }
 .icon[data-instrument="Vocals"] { background: #e3d7f1; }
-.history {
-  display: flex;
-  align-items: baseline;
-  gap: 22px;
-  border-top: 1px solid var(--rule);
-  padding: 15px 0;
+.history { border-top: 1px solid var(--rule); padding: 16px 0; }
+.history h3 { margin: 0 0 10px; font: 750 19px var(--display); }
+.history ul { padding: 0; list-style: none; }
+.history li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 12px;
+  color: var(--subtle);
+  font-size: 15px;
+  padding: 4px 0;
 }
-.history h3 { margin: 0; font: 750 18px var(--display); flex: none; }
-.history ul { margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.history li { display: block; min-height: 0; border: 0; color: var(--subtle); font-size: 14px; }
 .history b { color: var(--ink); }
 
 @media (max-width: 960px) {
@@ -193,23 +221,4 @@
   .columns { margin-top: 24px; }
   .columns h2 { font-size: 21px; }
   .people li { gap: 9px; }
-  .history { gap: 14px; }
-}
-
-.playback { padding: 0 0 clamp(32px, 4vw, 56px); }
-.playback .heading { margin: 24px 0 12px; }
-.playback .people {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
-  column-gap: 16px;
-  border: 0;
-}
-.playback .people li { gap: 10px; }
-.musicianId { margin-left: 4px; color: var(--subtle); font: 13px monospace; }
-.playback .warning { margin-bottom: 8px; }
-
-@media (max-width: 420px) {
-  .playback .people { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
-  .playback .icon { width: 36px; height: 36px; }
-  .playback .people b { font-size: 16px; }
 }

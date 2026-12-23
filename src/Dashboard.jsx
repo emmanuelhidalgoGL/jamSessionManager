@@ -8,13 +8,17 @@ import styles from './Dashboard.module.css'
 
 const instruments = new Map([['Drums', Drum], ['Guitar', Guitar], ['Bass', Guitar], ['Vocals', MicVocal]])
 
-function Availability({ musician, onChange }) {
+function MusicianName({ musician }) {
+  return <><b>{musician.name}</b> <span className={styles.musicianId}>#{musician.id}</span></>
+}
+
+function Availability({ musician, onChange, onStage }) {
   const { id, name, available } = musician
   const Icon = available ? UserRoundMinus : UserRoundPlus
-  const label = `Mark ${name} ${available ? 'unavailable' : 'available'}`
+  const label = `Mark ${name} ${available ? 'unavailable' : 'available'} (ID ${id})${onStage ? ' for upcoming sets' : ''}`
   return (
     <button type="button" className={styles.availability} title={label}
-      aria-label={`${label} (ID ${id})`} onClick={() => onChange(id, !available)}>
+      aria-label={label} onClick={() => onChange(id, !available)}>
       <Icon size={19} aria-hidden="true" />
     </button>
   )
@@ -29,7 +33,7 @@ function MusicianList({ musicians, onAvailability }) {
             {person.available ? String(index + 1).padStart(2, '0') : '—'}
           </span>
           <div>
-            <b>{person.name}</b>
+            <MusicianName musician={person} />
             <small>{person.instruments.join(' · ')}</small>
           </div>
           <Availability musician={person} onChange={onAvailability} />
@@ -40,7 +44,7 @@ function MusicianList({ musicians, onAvailability }) {
 }
 
 function Transport({
-  setNumber, status, remainingMs = SET_DURATION_MS, canPlay, timeUp, completion, label = status,
+  setNumber, status, remainingMs = SET_DURATION_MS, canPlay, timeUp, setHeadingRef,
   onPlay, onPause, onResume,
 }) {
   const prepared = status === 'Ready'
@@ -50,8 +54,8 @@ function Transport({
     <>
       <div className={styles.console}>
         <div>
-          <div className={styles.status} data-status={status}>{label}</div>
-          <h1>Set {setNumber}<em>.</em></h1>
+          <div className={styles.status} data-status={status}>{status}</div>
+          <h1 tabIndex={-1} ref={setHeadingRef}>Set {setNumber}<em>.</em></h1>
         </div>
         <div className={styles.timer} role="timer" aria-label="Time remaining">
           {formatTimer({ remainingMs: Math.max(0, remainingMs) })}
@@ -68,16 +72,22 @@ function Transport({
       {timeUp && (
         <p role="status" className={styles.notice}>
           <BellRing aria-hidden="true" size={20} />
-          {completion ?? 'Time’s up! The next group is waiting to start.'}
+          <span>
+            Time’s up! Set {setNumber - 1} completed at <strong>00:00</strong>.{' '}
+            {canPlay
+              ? 'The next group is waiting to start. Press Play when ready.'
+              : 'The next group is waiting for a complete lineup.'}
+          </span>
         </p>
       )}
     </>
   )
 }
 
-function Assignments({ status, lineup, missing = [], showIds, onEditStage, onAvailability }) {
+function Assignments({ status, lineup, missing = [], roster, onEditStage, onAvailability }) {
   const prepared = status === 'Ready'
   const incomplete = prepared && (missing.length > 0 || lineup.length === 0)
+  const current = roster && new Map(roster.map(person => [person.id, person]))
   return (
     <section aria-label={prepared ? 'Prepared lineup' : 'On stage'}>
       <div className={styles.heading}>
@@ -97,16 +107,23 @@ function Assignments({ status, lineup, missing = [], showIds, onEditStage, onAva
       <ul className={styles.people}>
         {lineup.map(({ musician, instrument }) => {
           const Icon = instruments.get(instrument) ?? Music2
+          // Only the standalone preview omits a roster. A missing live ID was removed.
+          const person = current ? current.get(musician.id) : musician
           return (
             <li key={musician.id}>
               <span className={styles.icon} data-instrument={instrument}>
                 <Icon aria-hidden="true" size={22} />
               </span>
               <div>
-                <b>{musician.name}</b> {showIds && <span className={styles.musicianId}>#{musician.id}</span>}
+                <MusicianName musician={musician} />
                 <small>{instrument}</small>
+                {!person && <small>Removed from roster</small>}
+                {person && person.name !== musician.name && <small>Now registered as {person.name}</small>}
+                {person && !person.available && <small>Unavailable for upcoming sets</small>}
               </div>
-              {onAvailability && <Availability musician={musician} onChange={onAvailability} />}
+              {onAvailability && person && (
+                <Availability musician={person} onChange={onAvailability} onStage={!prepared} />
+              )}
             </li>
           )
         })}
@@ -115,28 +132,16 @@ function Assignments({ status, lineup, missing = [], showIds, onEditStage, onAva
   )
 }
 
-export function Playback(props) {
-  return (
-    <div className={`${styles.dashboard} ${styles.playback}`}>
-      <Transport {...props}
-        label={props.canPlay === false ? 'Incomplete' : props.status}
-        completion={<span>Time’s up! Set {props.setNumber - 1} completed at <strong>00:00</strong>.</span>}
-      />
-      <Assignments {...props} showIds />
-    </div>
-  )
-}
-
 // The caller supplies the selection order, prepared or captured assignments, and history snapshots.
 export default function Dashboard({
-  waiting, unavailable, history, onRegister, onAvailability, ...props
+  waiting, unavailable, history, onRegister, onAvailability, roster, ...props
 }) {
-  const canPlay = props.lineup.length > 0 && !props.missing?.length
+  const canPlay = props.canPlay ?? (!roster && props.lineup.length > 0 && !props.missing?.length)
   return (
     <div className={styles.dashboard}>
       <Transport {...props} canPlay={canPlay} />
       <div className={styles.columns}>
-        <Assignments {...props} onAvailability={onAvailability} />
+        <Assignments {...props} roster={roster} onAvailability={onAvailability} />
 
         <section aria-label="Waiting queue">
           <div className={styles.heading}>
@@ -165,7 +170,10 @@ export default function Dashboard({
               <h3>Set {set.number}</h3>
               <ul>
                 {set.lineup.map(({ musician, instrument }) => (
-                  <li key={musician.id}><b>{musician.name}</b> {instrument}</li>
+                  <li key={musician.id}>
+                    <div><MusicianName musician={musician} /></div>
+                    <span>{instrument}</span>
+                  </li>
                 ))}
               </ul>
             </div>

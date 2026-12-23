@@ -1,15 +1,15 @@
-import { useRef, useState } from 'react'
+import { useImperativeHandle, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Check, Pencil, Trash2, UserPlus, Users } from 'lucide-react'
-import { musicianDetails, waitingMusicians } from './session'
+import { musicianDetails } from './session'
 import styles from './RosterEditor.module.css'
 
-function MusicianForm({ stage, musician, dispatch, onClose }) {
+function MusicianForm({ stage, musician, dispatch, onClose, nameInput }) {
   const original = musician?.instruments ?? []
   const [name, setName] = useState(musician?.name ?? '')
   const [selected, setSelected] = useState(original)
   const [custom, setCustom] = useState('')
   const [submitted, setSubmitted] = useState(false)
-  const nameInput = useRef(null)
   const customInput = useRef(null)
   // Keep existing and in-progress choices even if their stage slot is removed.
   const choices = new Set([...stage.map(slot => slot.name), ...original, ...selected])
@@ -99,7 +99,7 @@ function MusicianForm({ stage, musician, dispatch, onClose }) {
   )
 }
 
-function MusicianRow({ person, position, dispatch, onEdit }) {
+function MusicianRow({ person, dispatch, onEdit }) {
   const { id, name, instruments, available } = person
   const label = `${name} #${id}`
 
@@ -111,7 +111,6 @@ function MusicianRow({ person, position, dispatch, onEdit }) {
 
   return (
     <li className={styles.row}>
-      {position && <span className="position">{String(position).padStart(2, '0')}</span>}
       <div className={styles.person}>
         <strong>{name}</strong> <span>#{id}</span>
         <div>{instruments.join(' · ')}</div>
@@ -136,44 +135,42 @@ function MusicianRow({ person, position, dispatch, onEdit }) {
   )
 }
 
-export default function RosterEditor({ session, dispatch }) {
+export default function RosterEditor({ session, dispatch, ref }) {
+  const nameInput = useRef(null)
   const [editingId, setEditingId] = useState(null)
   const editing = session.roster.find(person => person.id === editingId)
-  const waiting = waitingMusicians(session)
-  const unavailable = session.roster.filter(person => !person.available)
+
+  useImperativeHandle(ref, () => ({
+    register() {
+      // Leaving edit mode replaces the form. Focus the newly mounted input.
+      flushSync(() => setEditingId(null))
+      nameInput.current.focus()
+    },
+  }))
 
   return (
     <section className={styles.roster} aria-label="Musicians">
       <h2 className={styles.heading}>Musicians<em>.</em></h2>
-      <p>New and returning musicians join the back of the queue.</p>
+      <p>Listed in registration order. Changes during a set apply to upcoming sets.</p>
       <div className="columns">
         <MusicianForm
           key={editing?.id ?? 'new'}
+          nameInput={nameInput}
           stage={session.stage}
           musician={editing}
           dispatch={dispatch}
           onClose={() => setEditingId(null)}
         />
         <div>
-          <h2 id="queue-title" aria-live="polite">Waiting queue <span>{waiting.length}</span></h2>
-          {waiting.length ? (
-            <ol className={styles.list} aria-labelledby="queue-title">
-              {waiting.map((person, index) => (
-                <MusicianRow key={person.id} person={person} position={index + 1} dispatch={dispatch} onEdit={setEditingId} />
+          <h2 id="roster-title" aria-live="polite">Manage musicians <span>{session.roster.length}</span></h2>
+          {session.roster.length ? (
+            <ul className={styles.list} aria-labelledby="roster-title">
+              {session.roster.map(person => (
+                <MusicianRow key={person.id} person={person} dispatch={dispatch} onEdit={setEditingId} />
               ))}
-            </ol>
+            </ul>
           ) : (
-            <div className={styles.empty}><Users size={24} aria-hidden="true" /> No musicians waiting</div>
-          )}
-          {unavailable.length > 0 && (
-            <>
-              <h2 id="unavailable-title">Unavailable <span>{unavailable.length}</span></h2>
-              <ul className={styles.list} aria-labelledby="unavailable-title">
-                {unavailable.map(person => (
-                  <MusicianRow key={person.id} person={person} dispatch={dispatch} onEdit={setEditingId} />
-                ))}
-              </ul>
-            </>
+            <div className={styles.empty}><Users size={24} aria-hidden="true" /> No musicians registered</div>
           )}
         </div>
       </div>
