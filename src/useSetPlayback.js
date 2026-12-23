@@ -5,14 +5,16 @@ import { createTimer, updateTimer } from './timer'
 
 function playbackReducer(state, action) {
   const { session, timer } = state
-  if (action.type === 'tick' || action.type === 'pause' || action.type === 'resume') {
+  if (action.type === 'setDuration' && action.session !== session) return state
+  if (action.type === 'adjust' && action.status !== timer.status) return state
+  if (['tick', 'pause', 'resume', 'adjust'].includes(action.type)) {
     // Set numbers repeat after a restart. Only the captured set owns this clock.
     if (!session?.activeSet || action.activeSet !== session.activeSet) return state
-    const result = updateTimer(timer, action.type, action.now)
+    const result = updateTimer(timer, action.type, action.now, action.durationMs)
     if (!result.expiredNow) return { session, timer: result.timer }
     return {
       session: sessionReducer(session, { type: 'completeSet', number: session.activeSet.number }),
-      timer: createTimer(),
+      timer: createTimer(session.durationMs),
     }
   }
 
@@ -22,7 +24,7 @@ function playbackReducer(state, action) {
     // Only an accepted proposal starts the countdown.
     return { session: next, timer: updateTimer(timer, 'start', action.now).timer }
   }
-  return { session: next, timer: next?.activeSet ? timer : createTimer() }
+  return { session: next, timer: next?.activeSet ? timer : createTimer(next?.durationMs) }
 }
 
 const statuses = { stopped: 'Ready', running: 'Playing', paused: 'Paused' }
@@ -70,11 +72,15 @@ export default function useSetPlayback() {
       missing: set.missing,
       canPlay: set.canPlay,
       status: statuses[timer.status],
+      durationMs: session.durationMs,
       remainingMs: timer.remainingMs,
       timeUp: !activeSet && session.history.length > 0,
       onPlay: () => dispatch({ type: 'play', proposal: set, now: Date.now() }),
       onPause: () => dispatch({ type: 'pause', activeSet, now: Date.now() }),
       onResume: () => dispatch({ type: 'resume', activeSet, now: Date.now() }),
+      onEditTime: (durationMs, now) => dispatch(activeSet
+        ? { type: 'adjust', activeSet, status: timer.status, durationMs, now }
+        : { type: 'setDuration', session, durationMs, now }),
     },
   }
 }

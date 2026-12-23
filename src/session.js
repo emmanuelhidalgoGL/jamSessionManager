@@ -1,9 +1,11 @@
 import { proposeLineup } from './rotation.js'
+import { SET_DURATION_MS, validDuration } from './timer.js'
 
-export const SET_DURATION_MS = 12 * 60 * 1000
+export { SET_DURATION_MS }
 
 function createSession() {
   return {
+    durationMs: SET_DURATION_MS,
     stage: [
       { id: 1, name: 'Drums', required: true },
       { id: 2, name: 'Guitar', required: true },
@@ -20,8 +22,8 @@ function createSession() {
 }
 
 // Capture values at Play so later edits only affect upcoming sets.
-export function captureSet(stage) {
-  return { durationMs: SET_DURATION_MS, stage: stage.map(slot => ({ ...slot })) }
+export function captureSet(stage, durationMs = SET_DURATION_MS) {
+  return { durationMs, stage: stage.map(slot => ({ ...slot })) }
 }
 
 function play(session, proposal) {
@@ -36,7 +38,7 @@ function play(session, proposal) {
   if (!matches) return session
 
   const activeSet = {
-    ...captureSet(session.stage),
+    ...captureSet(session.stage, session.durationMs),
     number,
     lineup: lineup.map(({ musician, ...slot }) => ({
       ...slot,
@@ -77,6 +79,9 @@ export function sessionReducer(session, action) {
       return createSession()
     case 'end':
       return null
+    case 'setDuration':
+      if (!session || session.activeSet || !validDuration(action.durationMs, action.now)) return session
+      return { ...session, durationMs: action.durationMs }
     case 'play':
       return play(session, action.proposal)
     case 'completeSet':

@@ -1,6 +1,70 @@
 import { expect, it } from 'vitest'
 import { SET_DURATION_MS } from './session'
-import { createTimer, formatTimer, updateTimer } from './timer'
+import { createTimer, formatTimer, parseDuration, updateTimer } from './timer'
+
+it.each([
+  ['0', '30', 30_000, '00:30'],
+  ['15', '45', 945_000, '15:45'],
+  ['123', '00', 7_380_000, '123:00'],
+])('accepts %s minutes and %s seconds', (minutes, seconds, duration, display) => {
+  const { durationMs } = parseDuration({ minutes, seconds }, 1000)
+  expect(durationMs).toBe(duration)
+  const timer = createTimer(durationMs)
+  expect(timer.status).toBe('stopped')
+  expect(formatTimer(timer)).toBe(display)
+})
+
+it.each([
+  ['', '30'], ['1', ''], [' ', '30'], ['-1', '0'], ['1', '-1'], ['+1', '1'],
+  ['0', '+1'], ['0.5', '1'], ['0', '1.5'], ['1e2', '0'], ['1', 'abc'],
+  ['00', '00'], ['0', '60'], ['9007199254740991', '0'],
+])('rejects invalid fields %j and %j', (minutes, seconds) => {
+  expect(parseDuration({ minutes, seconds }, 1000).error).toBeTruthy()
+})
+
+it('rejects an unsafe deadline even when the duration itself is safe', () => {
+  const now = Number.MAX_SAFE_INTEGER - 999
+  expect(parseDuration({ minutes: '0', seconds: '1' }, now).error).toMatch(/too long/)
+  const paused = { status: 'paused', remainingMs: 500 }
+  expect(updateTimer(paused, 'adjust', now, 1000).timer).toEqual(paused)
+})
+
+it('rejects a duration that fits at Save but would overflow on a later Play or Resume', () => {
+  const now = 1_700_000_000_000
+  const durationMs = (150_091_654_245 * 60 + 40) * 1000
+  expect(Number.isSafeInteger(now + durationMs)).toBe(true)
+  expect(Number.isSafeInteger(now + 1001 + durationMs)).toBe(false)
+  expect(parseDuration({ minutes: '150091654245', seconds: '40' }, now).error).toMatch(/too long/)
+  const paused = { status: 'paused', remainingMs: 1250 }
+  expect(updateTimer(paused, 'adjust', now, durationMs).timer).toEqual(paused)
+})
+
+it('keeps the largest allowed duration exact on delayed Play and fractional Resume', () => {
+  const latest = 8_640_000_000_000_000
+  const minutes = '6119987579'
+  const { durationMs } = parseDuration({ minutes, seconds: '00' }, 0)
+  expect(durationMs).toBe(367_199_254_740_000)
+  expect(parseDuration({ minutes, seconds: '01' }, 0).error).toMatch(/too long/)
+  const started = updateTimer(createTimer(durationMs), 'start', latest).timer
+  expect(Number.isSafeInteger(started.deadlineMs)).toBe(true)
+  expect(started.deadlineMs - latest).toBe(durationMs)
+  const running = updateTimer(createTimer(durationMs), 'start', 0).timer
+  const paused = updateTimer(running, 'pause', 251).timer
+  const resumed = updateTimer(paused, 'resume', latest).timer
+  expect(Number.isSafeInteger(resumed.deadlineMs)).toBe(true)
+  expect(resumed.deadlineMs - latest).toBe(durationMs - 251)
+})
+
+it('sets a new deadline from Save and preserves a paused adjustment until Resume', () => {
+  const running = updateTimer(createTimer(2000), 'start', 1000).timer
+  const extended = updateTimer(running, 'adjust', 2500, 10_000).timer
+  expect(extended).toEqual({ status: 'running', remainingMs: 10_000, deadlineMs: 12_500 })
+  const paused = updateTimer(extended, 'pause', 3500).timer
+  const shortened = updateTimer(paused, 'adjust', 4000, 1000).timer
+  expect(shortened).toEqual({ status: 'paused', remainingMs: 1000 })
+  const resumed = updateTimer(shortened, 'resume', 15_000).timer
+  expect(updateTimer(resumed, 'adjust', 16_000, 5000).expiredNow).toBe(true)
+})
 
 it('waits for an explicit start, even after a long delay', () => {
   const ready = createTimer()
