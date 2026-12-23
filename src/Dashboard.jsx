@@ -3,14 +3,10 @@ import {
   UserRoundMinus, UserRoundPlus,
 } from 'lucide-react'
 import { SET_DURATION_MS } from './session'
+import { formatTimer } from './timer'
 import styles from './Dashboard.module.css'
 
 const instruments = new Map([['Drums', Drum], ['Guitar', Guitar], ['Bass', Guitar], ['Vocals', MicVocal]])
-
-function clock(milliseconds) {
-  const seconds = Math.ceil(Math.max(0, milliseconds) / 1000)
-  return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':')
-}
 
 function Availability({ musician, onChange }) {
   const { id, name, available } = musician
@@ -43,27 +39,25 @@ function MusicianList({ musicians, onAvailability }) {
   )
 }
 
-// The caller supplies the selection order, prepared or captured assignments, and history snapshots.
-export default function Dashboard({
-  setNumber, status, remainingMs = SET_DURATION_MS, lineup, waiting, unavailable, history,
-  missing = [], timeUp = false,
-  onPlay, onPause, onResume, onRegister, onEditStage, onAvailability,
+function Transport({
+  setNumber, status, remainingMs = SET_DURATION_MS, canPlay, timeUp, completion, label = status,
+  onPlay, onPause, onResume,
 }) {
   const prepared = status === 'Ready'
   const playing = status === 'Playing'
-  const incomplete = prepared && (missing.length > 0 || lineup.length === 0)
   const Action = playing ? Pause : Play
   return (
-    <div className={styles.dashboard}>
+    <>
       <div className={styles.console}>
         <div>
-          <div className={styles.status} data-status={status}>{status}</div>
+          <div className={styles.status} data-status={status}>{label}</div>
           <h1>Set {setNumber}<em>.</em></h1>
         </div>
         <div className={styles.timer} role="timer" aria-label="Time remaining">
-          {clock(remainingMs)}
+          {formatTimer({ remainingMs: Math.max(0, remainingMs) })}
         </div>
-        <button type="button" disabled={incomplete} className={styles.transport}
+        {/* A press held through expiry must not land on the next set’s Play button. */}
+        <button key={setNumber} type="button" disabled={prepared && !canPlay} className={styles.transport}
           onClick={prepared ? onPlay : playing ? onPause : onResume}>
           <Action size={21} fill="currentColor" aria-hidden="true" />
           {prepared ? 'Play' : playing ? 'Pause' : 'Resume'}
@@ -74,42 +68,75 @@ export default function Dashboard({
       {timeUp && (
         <p role="status" className={styles.notice}>
           <BellRing aria-hidden="true" size={20} />
-          Time’s up! The next group is waiting to start.
+          {completion ?? 'Time’s up! The next group is waiting to start.'}
         </p>
       )}
+    </>
+  )
+}
 
+function Assignments({ status, lineup, missing = [], showIds, onEditStage, onAvailability }) {
+  const prepared = status === 'Ready'
+  const incomplete = prepared && (missing.length > 0 || lineup.length === 0)
+  return (
+    <section aria-label={prepared ? 'Prepared lineup' : 'On stage'}>
+      <div className={styles.heading}>
+        <h2>{prepared ? 'Prepared lineup' : 'On stage'}</h2>
+        {onEditStage && (
+          <button type="button" onClick={onEditStage}>
+            <SlidersHorizontal size={17} aria-hidden="true" /> Stage setup
+          </button>
+        )}
+      </div>
+      {incomplete && (
+        <div role="alert" className={styles.warning}>
+          <b>{missing.length ? `Missing required instruments — ${missing.join(', ')}` : 'No musicians selected'}</b>
+          <p>Add a compatible musician or change the stage setup before pressing Play.</p>
+        </div>
+      )}
+      <ul className={styles.people}>
+        {lineup.map(({ musician, instrument }) => {
+          const Icon = instruments.get(instrument) ?? Music2
+          return (
+            <li key={musician.id}>
+              <span className={styles.icon} data-instrument={instrument}>
+                <Icon aria-hidden="true" size={22} />
+              </span>
+              <div>
+                <b>{musician.name}</b> {showIds && <span className={styles.musicianId}>#{musician.id}</span>}
+                <small>{instrument}</small>
+              </div>
+              {onAvailability && <Availability musician={musician} onChange={onAvailability} />}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+export function Playback(props) {
+  return (
+    <div className={`${styles.dashboard} ${styles.playback}`}>
+      <Transport {...props}
+        label={props.canPlay === false ? 'Incomplete' : props.status}
+        completion={<span>Time’s up! Set {props.setNumber - 1} completed at <strong>00:00</strong>.</span>}
+      />
+      <Assignments {...props} showIds />
+    </div>
+  )
+}
+
+// The caller supplies the selection order, prepared or captured assignments, and history snapshots.
+export default function Dashboard({
+  waiting, unavailable, history, onRegister, onAvailability, ...props
+}) {
+  const canPlay = props.lineup.length > 0 && !props.missing?.length
+  return (
+    <div className={styles.dashboard}>
+      <Transport {...props} canPlay={canPlay} />
       <div className={styles.columns}>
-        <section aria-label={prepared ? 'Prepared lineup' : 'On stage'}>
-          <div className={styles.heading}>
-            <h2>{prepared ? 'Prepared lineup' : 'On stage'}</h2>
-            <button type="button" onClick={onEditStage}>
-              <SlidersHorizontal size={17} aria-hidden="true" /> Stage setup
-            </button>
-          </div>
-          {incomplete && (
-            <div role="alert" className={styles.warning}>
-              <b>{missing.length ? `Missing required instruments — ${missing.join(', ')}` : 'No musicians selected'}</b>
-              <p>Add a compatible musician or change the stage setup before pressing Play.</p>
-            </div>
-          )}
-          <ul className={styles.people}>
-            {lineup.map(({ musician, instrument }) => {
-              const Icon = instruments.get(instrument) ?? Music2
-              return (
-                <li key={musician.id}>
-                  <span className={styles.icon} data-instrument={instrument}>
-                    <Icon aria-hidden="true" size={22} />
-                  </span>
-                  <div>
-                    <b>{musician.name}</b>
-                    <small>{instrument}</small>
-                  </div>
-                  <Availability musician={musician} onChange={onAvailability} />
-                </li>
-              )
-            })}
-          </ul>
-        </section>
+        <Assignments {...props} onAvailability={onAvailability} />
 
         <section aria-label="Waiting queue">
           <div className={styles.heading}>

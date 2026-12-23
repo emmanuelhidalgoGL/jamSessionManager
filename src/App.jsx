@@ -1,13 +1,14 @@
-import { useReducer } from 'react'
 import { ArrowRight, AudioLines, CircleStop, Disc3, Info, Timer } from 'lucide-react'
 import StageEditor from './StageEditor'
 import RosterEditor from './RosterEditor'
 import { loadDemoSession } from './demoSession'
-import { SET_DURATION_MS, sessionReducer } from './session'
+import { Playback } from './Dashboard'
+import useSetPlayback from './useSetPlayback'
+import { SET_DURATION_MS } from './session'
 import turntable from './turntable.svg'
 
 export default function App({ children }) {
-  const [session, dispatch] = useReducer(sessionReducer, null)
+  const { session, dispatch, playback } = useSetPlayback()
 
   function endSession() {
     if (window.confirm('End this jam session? This will clear the stage, roster, queue and set history.')) {
@@ -33,6 +34,7 @@ export default function App({ children }) {
 
       {session ? (
         <main className="editor">
+          <Playback {...playback} />
           <StageEditor stage={session.stage} dispatch={dispatch} />
           <RosterEditor session={session} dispatch={dispatch} />
           {children}

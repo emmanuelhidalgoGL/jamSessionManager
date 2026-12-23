@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { StrictMode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
+import { SET_DURATION_MS } from './session'
 
 afterEach(() => {
   cleanup()
@@ -14,6 +15,9 @@ const button = name => screen.getByRole('button', { name })
 const start = () => button(/start jam session/i)
 const demo = () => button('Load demo session')
 const end = () => button(/end session/i)
+const time = () => screen.getByRole('timer').textContent
+const prepared = () => within(screen.getByRole('region', { name: 'Prepared lineup' }))
+const playing = () => within(screen.getByRole('region', { name: 'On stage' }))
 const queue = () => within(screen.getByRole('list', { name: /waiting queue/i }))
 const slots = () => within(screen.getByRole('region', { name: /instrument slots/i })).getAllByRole('switch')
 const instrument = () => screen.getByRole('textbox', { name: /instrument name/i })
@@ -22,7 +26,7 @@ function addMusician() {
   fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Sam' } })
   fireEvent.click(screen.getByRole('checkbox', { name: 'Guitar' }))
   fireEvent.click(button(/add musician/i))
-  expect(screen.getByText('Sam')).toBeTruthy()
+  expect(queue().getByText('Sam')).toBeTruthy()
 }
 
 it('starts empty, shows fixed defaults, toggles one slot both ways and resets on remount', async () => {
@@ -30,7 +34,7 @@ it('starts empty, shows fixed defaults, toggles one slot both ways and resets on
   const view = render(<App />)
   expect(screen.queryByRole('switch')).toBeNull()
   await user.click(start())
-  expect(screen.getByText('12:00')).toBeTruthy()
+  expect(time()).toBe('12:00')
   const flags = () => slots().map(control => control.checked)
   expect(flags()).toEqual([true, true, true, false])
   const guitar = screen.getByRole('switch', { name: /guitar/i })
@@ -135,37 +139,184 @@ it('can add a required slot and restores the optional default for the next addit
   expect(required.checked).toBe(false)
 })
 
-it('keeps edits on cancellation and tears down session effects on confirmed end', () => {
+const advance = ms => act(() => vi.advanceTimersByTime(ms))
+const skip = ms => vi.setSystemTime(Date.now() + ms)
+const returnToTab = () => fireEvent(document, new Event('visibilitychange'))
+const queueNames = () => queue().getAllByRole('listitem').map(row => row.querySelector('strong').textContent)
+
+function setupPlayback() {
   vi.useFakeTimers()
+  const view = render(<StrictMode><App /></StrictMode>)
+  fireEvent.click(demo())
+  return view
+}
+
+it('waits for Play and rechecks the prepared lineup as eligibility changes', () => {
+  setupPlayback()
+  advance(SET_DURATION_MS * 2)
+  expect(time()).toBe('12:00')
+  expect(screen.getByText('Ready')).toBeTruthy()
+  expect(prepared().getByText('Luz')).toBeTruthy()
+  expect(prepared().getByText('Bass')).toBeTruthy()
+  expect(button('Play').disabled).toBe(false)
+
+  const bass = () => screen.getByRole('switch', { name: /available for sets, Luz/i })
+  fireEvent.click(bass())
+  expect(prepared().queryByText('Luz')).toBeNull()
+  expect(prepared().getByRole('alert').textContent).toMatch(/missing required instruments.*Bass/i)
+  expect(button('Play').disabled).toBe(true)
+  fireEvent.click(button('Play'))
+  advance(1000)
+  expect(time()).toBe('12:00')
+
+  fireEvent.click(bass())
+  expect(button('Play').disabled).toBe(false)
+  fireEvent.click(button('Play'))
+  expect(playing().getByText('Luz')).toBeTruthy()
+  advance(1000)
+  expect(time()).toBe('11:59')
+})
+
+it('identifies the selected drummer by roster ID when two share a name', () => {
+  setupPlayback()
+  fireEvent.click(button('Edit Sofía #6'))
+  fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Nico' } })
+  fireEvent.click(button('Save changes'))
+  expect(prepared().getByText('Drums').closest('li').textContent).toContain('Nico #2')
+
+  fireEvent.click(button('Play'))
+  expect(playing().getByText('Drums').closest('li').textContent).toContain('Nico #2')
+  skip(SET_DURATION_MS)
+  returnToTab()
+  expect(prepared().getByText('Drums').closest('li').textContent).toContain('Nico #6')
+})
+
+it('keeps the captured players through edits and pauses, then rotates once and waits for another Play', () => {
+  setupPlayback()
+  const initialQueue = queueNames()
+  fireEvent.click(button('Play'))
+  advance(1250)
+  fireEvent.click(button('Pause'))
+  expect(time()).toBe('11:59')
+  expect(screen.getByText('Paused')).toBeTruthy()
+  expect(vi.getTimerCount()).toBe(0)
+  fireEvent.click(button('Edit Luz #3'))
+  fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Luz Lee' } })
+  fireEvent.click(button('Save changes'))
+  fireEvent.click(button(/remove saxophone slot/i))
+  advance(SET_DURATION_MS * 2)
+  returnToTab()
+  expect(time()).toBe('11:59')
+  expect(playing().getByText('Luz')).toBeTruthy()
+  expect(playing().getByText('Tomás')).toBeTruthy()
+
+  fireEvent.click(button('Resume'))
+  advance(750)
+  expect(time()).toBe('11:58')
+  expect(playing().getByText('Luz')).toBeTruthy()
+  expect(playing().getByText('Saxophone')).toBeTruthy()
+  expect(queueNames()).toEqual(initialQueue.map(name => name === 'Luz' ? 'Luz Lee' : name))
+
+  skip(SET_DURATION_MS - 2001)
+  returnToTab()
+  expect(time()).toBe('00:01')
+  advance(1)
+  expect(screen.getByRole('status').textContent).toMatch(/Set 1 completed.*00:00/)
+  expect(time()).toBe('12:00')
+  expect(vi.getTimerCount()).toBe(0)
+  returnToTab()
+  advance(SET_DURATION_MS)
+  expect(screen.getByRole('heading', { name: /Set 2/ })).toBeTruthy()
+  expect(queueNames()).toEqual(['Sofía', 'Maya', 'Nico', 'Luz Lee', 'Elena', 'Tomás'])
+  expect(prepared().getByText('Sofía')).toBeTruthy()
+  expect(prepared().queryByText('Nico')).toBeNull()
+  expect(prepared().getByText('Luz Lee')).toBeTruthy()
+  expect(prepared().queryByText('Tomás')).toBeNull()
+  expect(time()).toBe('12:00')
+
+  fireEvent.click(button('Play'))
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(playing().getByText('Sofía')).toBeTruthy()
+  advance(1000)
+  expect(time()).toBe('11:59')
+})
+
+it('requires a fresh Play when a Pause press spans set expiry', () => {
+  setupPlayback()
+  fireEvent.click(button('Play'))
+  skip(SET_DURATION_MS - 500)
+  returnToTab()
+  expect(time()).toBe('00:01')
+
+  const pause = button('Pause')
+  fireEvent.mouseDown(pause)
+  advance(500)
+  fireEvent.mouseUp(button('Play'))
+  fireEvent.click(pause)
+  advance(2000)
+  expect(time()).toBe('12:00')
+  expect(pause.isConnected).toBe(false)
+  expect(screen.getByRole('heading', { name: /Set 2/ })).toBeTruthy()
+
+  fireEvent.click(button('Play'))
+  advance(1000)
+  expect(time()).toBe('11:59')
+})
+
+it.each(['visibility', 'late Pause', 'delayed tick'])('resolves overdue playback once on %s', trigger => {
+  setupPlayback()
+  fireEvent.click(button('Play'))
+  skip(65_250)
+  returnToTab()
+  expect(time()).toBe('10:55')
+  skip(SET_DURATION_MS * 3)
+  if (trigger === 'visibility') returnToTab()
+  if (trigger === 'late Pause') fireEvent.click(button('Pause'))
+  if (trigger === 'delayed tick') advance(1000)
+  expect(screen.getByRole('status').textContent).toContain('00:00')
+  returnToTab()
+  returnToTab()
+  advance(SET_DURATION_MS)
+  expect(screen.getByRole('heading', { name: /Set 2/ })).toBeTruthy()
+  expect(button('Play').disabled).toBe(false)
+  expect(time()).toBe('12:00')
+  expect(queueNames()).toEqual(['Sofía', 'Maya', 'Nico', 'Luz', 'Elena', 'Tomás'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('keeps edits on cancellation and retires the old timer across end, restart and unmount', () => {
+  const view = setupPlayback()
   const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
-  const tick = vi.fn()
-  function Clock() {
-    useEffect(() => {
-      const timer = setInterval(tick, 1000)
-      return () => clearInterval(timer)
-    }, [])
-    return null
-  }
-  const view = render(<App><Clock /></App>)
-  fireEvent.click(start())
+  const listen = vi.spyOn(document, 'addEventListener')
+  const remove = vi.spyOn(document, 'removeEventListener')
   fireEvent.click(slots()[0])
   addMusician()
-  vi.advanceTimersByTime(1000)
-  expect(tick).toHaveBeenCalledTimes(1)
+  fireEvent.click(button('Play'))
+  const currentSync = () => listen.mock.calls.findLast(([name]) => name === 'visibilitychange')[1]
+  const oldSync = currentSync()
+  advance(1000)
+  expect(time()).toBe('11:59')
   fireEvent.click(end())
   expect(confirm).toHaveBeenCalledOnce()
-  expect(screen.getByText('Sam')).toBeTruthy()
+  expect(queue().getByText('Sam')).toBeTruthy()
   expect(slots()[0].checked).toBe(false)
-  vi.advanceTimersByTime(1000)
-  expect(tick).toHaveBeenCalledTimes(2)
+  advance(1000)
+  expect(time()).toBe('11:58')
   fireEvent.click(end())
   expect(confirm).toHaveBeenCalledTimes(2)
   expect(screen.queryByRole('switch')).toBeNull()
-  vi.advanceTimersByTime(1000)
-  view.rerender(<App />)
-  fireEvent.click(start())
+  expect(vi.getTimerCount()).toBe(0)
+  expect(remove).toHaveBeenCalledWith('visibilitychange', oldSync)
+
+  fireEvent.click(demo())
   expect(slots()[0].checked).toBe(true)
   expect(screen.queryByText('Sam')).toBeNull()
-  vi.advanceTimersByTime(1000)
-  expect(tick).toHaveBeenCalledTimes(2)
+  fireEvent.click(button('Play'))
+  skip(SET_DURATION_MS)
+  act(() => oldSync())
+  expect(screen.getByRole('heading', { name: /Set 1/ })).toBeTruthy()
+  expect(button('Pause')).toBeTruthy()
+  view.unmount()
+  expect(vi.getTimerCount()).toBe(0)
+  expect(remove).toHaveBeenCalledWith('visibilitychange', currentSync())
 })
